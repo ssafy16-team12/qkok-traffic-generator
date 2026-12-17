@@ -5,6 +5,7 @@ import asyncio
 from pathlib import Path
 
 from .config import Scenario, Settings, load
+from .scale import PROFILES, list_stages, load_scale, run_scale
 from .schedule import plan
 
 
@@ -50,14 +51,30 @@ async def rehearse(settings: Settings, scenario: Scenario, realtime: bool) -> No
 def main() -> int:
     parser = argparse.ArgumentParser(description="큐콕 행사 채팅 시연 리허설", allow_abbrev=False)
     parser.add_argument(
-        "mode", choices=["preview", "rehearse", "live"], nargs="?", default="preview"
+        "mode", choices=["preview", "rehearse", "stages", "live"], nargs="?", default="preview"
     )
-    parser.add_argument("-c", "--config", type=Path, default=Path("config.example.yaml"))
+    parser.add_argument("-c", "--config", type=Path)
+    parser.add_argument(
+        "--profile", choices=PROFILES, help="규모별 상황 (기본값은 개별 채팅 시나리오)"
+    )
+    parser.add_argument("--stage", type=int, help="규모 설정의 단계 번호 (1부터)")
+    parser.add_argument("--rooms", type=int, choices=(1, 2), help="동시에 진행할 방 수")
     args = parser.parse_args()
     if args.mode == "live":
         parser.error("실제 연결 차단 — 일괄 발급, CSRF, 입장, 구독 승인과 배치 계약 확인 필요")
     try:
-        settings, scenario, _ = load(args.config)
+        if args.mode == "stages" or args.profile:
+            if args.mode == "stages" and (args.profile or args.stage is not None):
+                parser.error("stages는 모든 단계와 상황을 표시합니다. --rooms만 지정하세요.")
+            scale = load_scale(args.config or Path("scale.example.yaml"), args.stage, args.rooms)
+            if args.mode == "stages":
+                list_stages(scale)
+            else:
+                asyncio.run(run_scale(scale, args.profile, args.mode == "rehearse"))
+            return 0
+        if args.stage is not None or args.rooms is not None:
+            parser.error("규모 단계를 사용하려면 --profile을 함께 지정하세요.")
+        settings, scenario, _ = load(args.config or Path("config.example.yaml"))
         asyncio.run(rehearse(settings, scenario, args.mode == "rehearse"))
     except ValueError as error:
         parser.error(str(error))

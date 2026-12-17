@@ -121,7 +121,8 @@ def check(scale: Scale, profile: str, actions: list[Action]) -> Counter:
         seen.add(item.participant)
         buckets[item.room, int(item.at)] += 1
     for room in range(1, scale.rooms + 1):
-        if sum(buckets[room, t] for t in range(seconds)) != size:
+        volumes = [buckets[room, t] for t in range(seconds)]
+        if sum(volumes) != size or max(volumes) - min(volumes) > 1:
             raise ValueError("방별 목표 인원 불일치")
     return buckets
 
@@ -153,6 +154,10 @@ async def run_scale(scale: Scale, profile: str, realtime: bool) -> None:
         print(f"한 단계 낮추기 → --stage {scale.stage - 1}", flush=True)
     loop = asyncio.get_running_loop()
     start = loop.time() + preparation
+    if realtime:
+        for elapsed in range(0, int(preparation), 10):
+            await asyncio.sleep(max(0, start - preparation + elapsed - loop.time()))
+            print(f"준비 중 | 시작까지 약 {start - loop.time():.0f}초", flush=True)
     for second in range(seconds):
         if realtime:
             await asyncio.sleep(max(0, start + second - loop.time()))
