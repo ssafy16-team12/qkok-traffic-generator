@@ -27,3 +27,8 @@ config.local.yml
 .vscode/
 .DS_Store
 Thumbs.db
+
+# 시연 관측 기록
+observed*.yaml
+observed*.yml
+scale.local.yaml
