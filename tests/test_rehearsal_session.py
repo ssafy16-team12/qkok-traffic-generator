@@ -1,0 +1,182 @@
+"""시연 도구의 로컬 연결 검증. 실제 큐콕의 CSRF, 구독 승인, 접수 응답은 모사하지 않는다."""
+
+import asyncio
+import json
+import shutil
+import ssl
+import subprocess
+import tempfile
+import unittest
+from contextlib import AsyncExitStack
+from dataclasses import replace
+from functools import partial
+from pathlib import Path
+from unittest.mock import patch
+from uuid import UUID
+
+import aiohttp
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+from qkok_traffic_generator import chat, config, schedule, service, stomp
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def tls_contexts(directory):
+    # 이 테스트에서만 신뢰할 임시 서버 인증서를 만든다. 클라이언트의 인증서 검증은 유지한다.
+    cert = Path(directory) / "localhost.pem"
+    key = Path(directory) / "localhost.key"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=DNS:localhost",
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=15,
+    )
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(cert, key)
+    return server, ssl.create_default_context(cafile=str(cert))
+
+
+@unittest.skipUnless(shutil.which("openssl"), "임시 HTTPS 인증서 생성에 OpenSSL 필요")
+class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.people = [service.Participant(i, f"test-user-{i}") for i in (1, 2)]
+        self.paths = {person.user_id: [] for person in self.people}
+        self.listeners = {}
+        self.ready = asyncio.Event()
+        self.redirect = False
+        self.sent = []
+        self.closed = set()
+        self.headers = {i: {"test-csrf": f"test-only-{i}"} for i in self.paths}
+        with tempfile.TemporaryDirectory() as directory:
+            tls, self.trust = await asyncio.to_thread(tls_contexts, directory)
+        app = web.Application()
+        app.router.add_get("/api/me", self.handle)
+        app.router.add_get("/api/events/by-code/DEMO2026", self.handle)
+        app.router.add_post("/api/events/7/join", self.handle)
+        app.router.add_get("/ws", self.handle)
+        server = TestServer(app, host="127.0.0.1")
+        self.addAsyncCleanup(server.close)
+        await server.start_server(ssl=tls)
+        self.origin = f"https://localhost:{server.port}"
+
+    async def handle(self, request):
+        cookie = request.cookies.get("__Host-qkok-access")
+        user = next((p.user_id for p in self.people if p.cookie == cookie), None)
+        if not request.secure or user is None:
+            raise web.HTTPUnauthorized()
+        self.paths[user].append(request.path)
+        if request.path == "/api/me":
+            return web.json_response({"id": user})
+        if request.path.endswith("/join"):
+            if request.headers.get("test-csrf") != self.headers[user]["test-csrf"]:
+                raise web.HTTPForbidden()
+            return web.json_response({})
+        if request.path != "/ws":
+            return web.json_response({"id": 7, "status": "LIVE"})
+        if self.redirect:
+            raise web.HTTPFound("/api/me")
+        if request.headers.get("Origin") != self.origin:
+            raise web.HTTPForbidden()
+        ws = web.WebSocketResponse(protocols=["v12.stomp"])
+        await ws.prepare(request)
+        decoder = stomp.Decoder()
+        destinations = set()
+        async for message in ws:
+            for frame in decoder.feed(message.data.encode()):
+                if frame.command == "CONNECT":
+                    if frame.headers.get("test-csrf") != self.headers[user]["test-csrf"]:
+                        await ws.close()
+                        return ws
+                    await ws.send_str(stomp.Frame("CONNECTED", {"version": "1.2"}).encode())
+                elif frame.command == "SUBSCRIBE":
+                    destinations.add(frame.headers["destination"])
+                    if destinations == {"/user/queue/events", "/topic/events/7"}:
+                        self.listeners[user] = ws
+                        if len(self.listeners) == len(self.people):
+                            self.ready.set()
+                elif frame.command == "SEND":
+                    self.sent.append((user, frame.headers, json.loads(frame.body)))
+                    # 전송 본문을 그대로 돌려준다. 접수 결과와 AI 결과는 만들지 않는다.
+                    echo = stomp.Frame("MESSAGE", {"subscription": "room"}, frame.body).encode()
+                    for listener in self.listeners.values():
+                        await listener.send_str(echo)
+                elif frame.command == "DISCONNECT":
+                    self.closed.add(user)
+                    await ws.close()
+        return ws
+
+    async def open_session(self, stack, person):
+        create = partial(aiohttp.ClientSession, connector=aiohttp.TCPConnector(ssl=self.trust))
+        with patch.object(aiohttp, "ClientSession", create):
+            return await stack.enter_async_context(service.session_for(self.origin, person))
+
+    async def test_redirect_stops_before_connect(self):
+        self.redirect = True
+        async with asyncio.timeout(10), AsyncExitStack() as stack:
+            session = await self.open_session(stack, self.people[0])
+            with self.assertRaises(PermissionError):
+                async with stomp.channel(session, self.origin, 7, self.headers[1]):
+                    self.fail("주소가 바뀐 소켓이 열렸습니다.")
+        self.assertEqual(self.paths[1], ["/ws"])
+        self.assertFalse(self.listeners)
+
+    async def test_chat_reaches_both_participants(self):
+        with patch.dict("os.environ", {"QKOK_BASE_URL": ""}):
+            settings, scenario, _ = config.load(ROOT / "config.example.yaml")
+        settings = replace(settings, participant_count=2, duration_seconds=5)
+        items = list(schedule.plan(settings, scenario))
+        self.assertEqual({item.participant for item in items}, {1, 2})
+        self.assertTrue(any(item.question_id for item in items))
+        self.assertTrue(any(not item.question_id for item in items))
+        service.check_participants(self.people, settings.participant_count)
+        channels = {}
+        async with asyncio.timeout(10), AsyncExitStack() as stack:
+            for person in self.people:
+                session = await self.open_session(stack, person)
+                await service.identify(session, person)
+                event = await service.live_event(session, settings.join_code)
+                csrf = self.headers[person.user_id]
+                await service.join(session, event, csrf)
+                channels[person.user_id] = await stack.enter_async_context(
+                    stomp.channel(session, self.origin, event, csrf)
+                )
+            await self.ready.wait()
+            for item in items:
+                _, body = chat.outgoing(item.text)
+                sender, _ = channels[item.participant]
+                await sender.send_str(stomp.chat_frame(event, body).encode())
+                for _, stream in channels.values():
+                    self.assertEqual((await anext(stream)).body, body)
+
+        self.assertEqual(self.closed, {1, 2})
+        for paths in self.paths.values():
+            self.assertEqual(
+                paths, ["/api/me", "/api/events/by-code/DEMO2026", "/api/events/7/join", "/ws"]
+            )
+        self.assertEqual(len(items), len(self.sent))
+        for item, (user, headers, payload) in zip(items, self.sent, strict=True):
+            self.assertEqual(user, item.participant)
+            self.assertEqual(headers["destination"], "/app/events/7/chat")
+            self.assertEqual(set(headers), {"destination", "content-type", "content-length"})
+            self.assertEqual(set(payload), {"clientMsgId", "text"})
+            self.assertEqual(UUID(payload["clientMsgId"]).version, 4)
+            self.assertEqual(payload["text"], item.text)
