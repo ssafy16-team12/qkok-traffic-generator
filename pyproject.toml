@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qkok-traffic-generator"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["aiohttp>=3.12,<4", "PyYAML>=6,<7"]
+
+[project.scripts]
+qkok-traffic = "qkok_traffic_generator.cli:main"
+
+[tool.ruff]
+line-length = 100
