@@ -1,3 +1,11 @@
-# 실행 설정 예시입니다. 필드와 동작은 CLI 구현 시 확정합니다.
+# 시연 리허설용 예시. live는 서버 계약 확정 전까지 차단됩니다.
+base_url: https://demo.example.invalid
+join_code: DEMO2026
+participant_count: 12
+connections_per_second: 3
+messages_per_second: 1
+question_ratio: 0.25
+duration_seconds: 60
+seed: 24
 scenario: scenarios/demo.example.yaml
-participant_count: 3
+expected_clusters: scenarios/expected_clusters.yaml
