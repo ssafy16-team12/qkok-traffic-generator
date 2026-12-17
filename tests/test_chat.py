@@ -35,7 +35,16 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         report.acknowledge(1, "CHAT_ACCEPTED", payload, 0)
         self.assertEqual(
             report.summary(),
-            {"접수": 1, "거절": {}, "미확인": 0, "수신": 1, "미수신": 0, "중복": 1, "승인 이전": 1},
+            {
+                "접수": 1,
+                "거절": {},
+                "미확인": 0,
+                "수신": 1,
+                "미수신": 0,
+                "중복": 1,
+                "역순": 0,
+                "승인 이전": 1,
+            },
         )
         key = await report.send(socket.send_str, 1, "반가워요", 3)
         report.acknowledge(1, "CHAT_ACCEPTED", {**payload, "seq": 7, "clientMsgId": key}, 3)
@@ -67,3 +76,50 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
             await report.send(send, 1, "연결 확인", 0)
         send.assert_awaited_once()
         self.assertEqual(report.summary()["미확인"], 1)
+
+    async def test_send_requires_live_event_and_valid_membership(self):
+        for reason in ("NOT_JOINED", "EVENT_NOT_LIVE"):
+            with self.subTest(reason=reason):
+                send = AsyncMock()
+                report = Results()
+                report.approve(1, 0)
+                report.approve(2, 0)
+                key = await report.send(send, 1, "첫 메시지", 0)
+                report.acknowledge(1, "CHAT_REJECTED", {"clientMsgId": key, "reason": reason}, 1)
+                with self.assertRaises(PermissionError):
+                    await report.send(send, 1, "차단", 3)
+                send.assert_awaited_once()
+                if reason == "EVENT_NOT_LIVE":
+                    with self.assertRaises(PermissionError):
+                        await report.send(send, 2, "모든 참여자 중단", 3)
+                else:
+                    await report.send(send, 2, "다른 참여자는 유지", 3)
+                    report.approve(1, 2)
+                    await report.send(send, 1, "재입장", 6)
+
+    def test_out_of_order_per_subscription(self):
+        report = Results()
+        report.approve(1, 0)
+        report.approve(2, 0)
+        report.observe(1, 4)
+        report.observe(2, 1)
+        report.observe(1, 2)
+        report.observe(1, 2)
+        self.assertEqual(report.summary()["역순"], 1)
+        self.assertEqual(report.summary()["중복"], 1)
+
+    async def test_resubscribe_keeps_previous_counts_and_late_receipts(self):
+        report = Results()
+        report.approve(1, 0)
+        for seq in (1, 2, 3):
+            key = await report.send(AsyncMock(), 1, "인사", seq * 3)
+            payload = {"clientMsgId": key, "seq": seq, "acceptedAt": "2026-12-20T10:00:00Z"}
+            if seq == 3:
+                report.approve(1, 3)
+            elif seq == 2:
+                report.observe(1, seq)
+            report.acknowledge(1, "CHAT_ACCEPTED", payload, seq * 3)
+        self.assertEqual(report.summary()["수신"], 1)
+        self.assertEqual(report.summary()["미수신"], 2)
+        report.observe(1, 4)
+        self.assertEqual(report.summary()["수신"], 2)
