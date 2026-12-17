@@ -123,3 +123,36 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report.summary()["미수신"], 2)
         report.observe(1, 4)
         self.assertEqual(report.summary()["수신"], 2)
+
+    async def test_late_receipt_after_membership_rejection(self):
+        report = Results()
+        report.approve(1, 0)
+        first = await report.send(AsyncMock(), 1, "수신 누락", 0)
+        second = await report.send(AsyncMock(), 1, "두 번째", 3)
+        report.acknowledge(1, "CHAT_REJECTED", {"clientMsgId": second, "reason": "NOT_JOINED"}, 4)
+        report.acknowledge(
+            1,
+            "CHAT_ACCEPTED",
+            {"clientMsgId": first, "seq": 1, "acceptedAt": "2026-12-20T10:00:00Z"},
+            5,
+        )
+        self.assertEqual(report.summary()["미수신"], 1)
+        report.approve(2, 1)
+        other = await report.send(AsyncMock(), 2, "재입장 전", 6)
+        report.acknowledge(
+            2,
+            "CHAT_ACCEPTED",
+            {"clientMsgId": other, "seq": 2, "acceptedAt": "2026-12-20T10:00:01Z"},
+            7,
+        )
+        report.observe(2, 2)
+        report.approve(1, 2)
+        self.assertEqual(report.summary()["미수신"], 1)
+
+    async def test_old_rejection_does_not_revoke_new_subscription(self):
+        report = Results()
+        report.approve(1, 0)
+        old = await report.send(AsyncMock(), 1, "이전 구독", 0)
+        report.approve(1, 1)
+        report.acknowledge(1, "CHAT_REJECTED", {"clientMsgId": old, "reason": "NOT_JOINED"}, 1)
+        await report.send(AsyncMock(), 1, "현재 구독", 3)

@@ -18,6 +18,7 @@ def outgoing(text: str) -> tuple[str, bytes]:
 class Subscription:
     after: int
     through: int | None = None
+    revoked_after_send: int | None = None
     received: set[int] = field(default_factory=set)
     previous: int | None = None
 
@@ -26,10 +27,19 @@ class Subscription:
 
 
 @dataclass
+class Pending:
+    user: int
+    subscription: Subscription
+    send_index: int
+
+
+@dataclass
 class Results:
     """한 행사에서 모든 참여자의 접수 결과와 구독자별 수신 순번을 비교한다."""
 
-    pending: dict[str, int] = field(default_factory=dict)
+    sent: int = 0
+    pending: dict[str, Pending] = field(default_factory=dict)
+    # 서버의 접수 순번을 로컬 전송 순서와 연결한다.
     accepted: dict[int, int] = field(default_factory=dict)
     rejected: Counter = field(default_factory=Counter)
     subscriptions: dict[int, list[Subscription]] = field(default_factory=dict)
@@ -63,13 +73,15 @@ class Results:
         if user not in self.active or self.blocked_until.get(user, 0) > now:
             raise PermissionError("구독 승인 또는 전송 대기 시간이 필요합니다.")
         key, body = outgoing(text)
-        self.pending[key] = user
+        self.sent += 1
+        self.pending[key] = Pending(user, self.subscriptions[user][-1], self.sent)
         await send_body(body)
         return key
 
     def acknowledge(self, user: int, kind: str, payload: dict, now: float) -> None:
         key = payload.get("clientMsgId")
-        if not isinstance(key, str) or self.pending.get(key) != user:
+        pending = self.pending.get(key) if isinstance(key, str) else None
+        if pending is None or pending.user != user:
             raise ValueError("대조할 수 없는 접수 응답")
         if kind == "CHAT_ACCEPTED":
             seq = payload.get("seq")
@@ -80,19 +92,18 @@ class Results:
                 or not payload.get("acceptedAt")
             ):
                 raise ValueError("접수 순번 또는 시각 오류")
-            self.accepted[seq] = user
+            self.accepted[seq] = pending.send_index
         elif kind == "CHAT_REJECTED":
             reason = payload.get("reason")
             if reason == "EVENT_NOT_LIVE":
                 self.ended = True
                 self.active.clear()
             elif reason == "NOT_JOINED":
-                self.active.discard(user)
-                current = self.subscriptions[user][-1]
-                if current.through is None:
-                    current.through = max(
-                        max(current.received, default=current.after), max(self.accepted, default=0)
-                    )
+                # NOT_JOINED에는 종료 seq가 없다. 거절 시점까지 보낸 건은 응답이 늦어도 대조한다.
+                sub = pending.subscription
+                if sub is self.subscriptions[user][-1] and sub.revoked_after_send is None:
+                    self.active.discard(user)
+                    sub.revoked_after_send = self.sent
             elif reason == "RATE_LIMITED":
                 delay = payload.get("retryAfterSeconds")
                 if type(delay) is not int or delay < 0:
@@ -131,9 +142,11 @@ class Results:
     def summary(self) -> dict:
         intervals = [sub for history in self.subscriptions.values() for sub in history]
         missing = sum(
-            sub.includes(seq) and seq not in sub.received
+            sub.includes(seq)
+            and (sub.revoked_after_send is None or send_index <= sub.revoked_after_send)
+            and seq not in sub.received
             for sub in intervals
-            for seq in self.accepted
+            for seq, send_index in self.accepted.items()
         )
         return {
             "접수": len(self.accepted),
