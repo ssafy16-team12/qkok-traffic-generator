@@ -7,7 +7,7 @@ body:
       value: |
         제목에 맞는 도메인 라벨을 지정합니다. 팀에서 정한 우선순위(P0, P1, P2)는 Labels에서 지정합니다.
         이슈 등록 후 GitHub가 발급한 번호를 도메인과 합쳐 작업 ID로 씁니다. 예를 들어 [CHAT] 이슈가 #12라면 CHAT-12입니다.
-        [기여 안내](https://github.com/ssafy16-team12/qkok-traffic-generator/blob/develop/AGENTS.md)
+        [기여 안내](https://github.com/ssafy16-team12/qkok-traffic-generator/blob/main/AGENTS.md)
   - type: input
     id: requirement-ids
     attributes:
