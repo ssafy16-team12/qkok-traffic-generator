@@ -1,0 +1,10 @@
+base_url: https://demo.example.invalid
+join_code: DEMO2026
+participant_count: 12
+connections_per_second: 3
+messages_per_second: 1
+question_ratio: 0.1
+duration_seconds: 40
+seed: 24
+scenario: ../scenarios/answer.yaml
+expected_clusters: ../scenarios/answer.expected.yaml

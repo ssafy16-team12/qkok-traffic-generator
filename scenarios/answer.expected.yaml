@@ -1,0 +1,5 @@
+# a02 편입 확인 후 호스트가 답변을 완료하고 a03을 보낸 경우만 적용
+a01: before
+a02: before
+a03: after
+a04: after

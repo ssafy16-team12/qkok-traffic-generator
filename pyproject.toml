@@ -10,6 +10,7 @@ dependencies = ["aiohttp>=3.12,<4", "PyYAML>=6,<7"]
 
 [project.scripts]
 qkok-traffic = "qkok_traffic_generator.cli:main"
+qkok-check = "qkok_traffic_generator.verification:main"
 
 [tool.ruff]
 line-length = 100
