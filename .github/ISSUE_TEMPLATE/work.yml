@@ -1,0 +1,40 @@
+name: 작업 요청
+description: 구현, 수정, 검증, 문서 또는 개발 환경 작업
+title: "[도메인] 작업 제목"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        제목에 맞는 도메인 라벨을 지정합니다. 팀에서 정한 우선순위(P0, P1, P2)는 Labels에서 지정합니다.
+        이슈 등록 후 GitHub가 발급한 번호를 도메인과 합쳐 작업 ID로 씁니다. 예를 들어 [CHAT] 이슈가 #12라면 CHAT-12입니다.
+        [기여 안내](https://github.com/ssafy16-team12/qkok-traffic-generator/blob/main/AGENTS.md)
+  - type: input
+    id: requirement-ids
+    attributes:
+      label: 관련 기능 명세 ID
+      description: 독립 기능 ID 하나를 기준으로 적고, 포함 요구사항의 ID가 있으면 함께 적습니다. 관련 기능이 없으면 해당 없음을 기입합니다.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 구현 범위
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 완료 조건과 검증 방법
+      description: 상위 기능과 포함 요구사항을 충족했는지 확인할 방법을 적습니다.
+    validations:
+      required: true
+  - type: input
+    id: assignee
+    attributes:
+      label: 담당자
+      description: 팀에서 확정한 담당자를 Assignees에도 지정합니다.
+  - type: textarea
+    id: design
+    attributes:
+      label: 구현 전 확인 사항
+      description: 관련 설계, ADR, 미정 사항을 기록합니다.

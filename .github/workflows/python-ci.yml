@@ -1,0 +1,35 @@
+name: Python CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Required CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: 시연 도구 의존성 설치
+        run: |
+          if test -f pyproject.toml; then
+            python -m pip install .
+          else
+            # 초기 CLI PR 병합 전 독립적인 통신 모듈 검사
+            python -m pip install "aiohttp>=3.12,<4" "PyYAML>=6,<7"
+          fi
+      - name: Python 구문과 로컬 테스트 검증
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m compileall -q src tests
+          python -W error -m unittest discover -s tests -v
