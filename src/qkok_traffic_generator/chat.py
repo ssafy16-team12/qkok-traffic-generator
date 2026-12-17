@@ -126,11 +126,12 @@ class Results:
     def observe(self, user: int, seq: int) -> None:
         if type(seq) is not int or seq < 1:
             raise ValueError("잘못된 채팅 순번")
-        history = self.subscriptions.get(user)
-        if not history or not history[-1].includes(seq):
+        # 방 수신과 재구독 승인이 서로 다른 순서로 처리될 수 있다.
+        history = self.subscriptions.get(user, [])
+        current = next((sub for sub in reversed(history) if sub.includes(seq)), None)
+        if current is None:
             self.before_subscription += 1
             return
-        current = history[-1]
         if seq in current.received:
             self.duplicates += 1
             return

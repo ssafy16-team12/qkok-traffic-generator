@@ -156,3 +156,23 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         report.approve(1, 1)
         report.acknowledge(1, "CHAT_REJECTED", {"clientMsgId": old, "reason": "NOT_JOINED"}, 1)
         await report.send(AsyncMock(), 1, "현재 구독", 3)
+
+    async def test_delayed_room_delivery_matches_the_original_interval(self):
+        report = Results()
+        report.approve(1, 2)
+        key = await report.send(AsyncMock(), 1, "지연된 메시지", 0)
+        payload = {"clientMsgId": key, "seq": 3, "acceptedAt": "2026-12-20T10:00:00Z"}
+        report.acknowledge(1, "CHAT_ACCEPTED", payload, 1)
+        report.approve(1, 3)
+        report.approve(1, 4)
+        report.observe(1, 5)
+        self.assertEqual(report.summary()["미수신"], 1)
+        report.observe(1, 3)
+        report.observe(1, 3)
+        report.observe(1, 2)
+        counts = report.summary()
+        self.assertEqual(counts["수신"], 2)
+        self.assertEqual(counts["미수신"], 0)
+        self.assertEqual(counts["승인 이전"], 1)
+        self.assertEqual(counts["중복"], 1)
+        self.assertEqual(counts["역순"], 0)
