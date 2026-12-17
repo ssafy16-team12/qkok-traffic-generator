@@ -33,12 +33,17 @@ def compare(expected: dict[str, str], observed: dict) -> bool:
     for status, keys in incomplete.items():
         print(f"{status} {len(keys)}건 | {', '.join(keys)}")
     split = {group for group, ids in actual_by_group.items() if len(ids) > 1}
-    merged = {group for labels in expected_by_id.values() if len(labels) > 1 for group in labels}
-    for label, groups in (("분리", split), ("잘못된 병합", merged)):
-        if groups:
-            print(
-                f"{label} | {', '.join(key for key, g in expected.items() if g in groups and type(values.get(key)) is int)}"
-            )
+    merged = {number for number, labels in expected_by_id.items() if len(labels) > 1}
+    if split:
+        keys = [
+            key
+            for key, group in expected.items()
+            if group in split and type(values.get(key)) is int
+        ]
+        print(f"분리 | {', '.join(keys)}")
+    if merged:
+        keys = [key for key in expected if values.get(key) in merged]
+        print(f"잘못된 병합 | {', '.join(keys)}")
     success = bool(expected) and not (incomplete or split or merged)
     result = "일치" if success else "미검증 또는 불일치"
     print(f"기록한 질문 간 군집 관계 {result} | 실제 모델 구동 여부와 품질 지표는 별도 확인")
