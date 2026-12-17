@@ -86,7 +86,7 @@ def load(path: Path) -> tuple[Settings, Scenario, dict[str, str]]:
     data["base_url"] = data["base_url"].rstrip("/")
     if not re.fullmatch(r"[A-Za-z0-9]{1,20}", data["join_code"]):
         raise ValueError("join_code 형식을 확인하세요.")
-    for key, high in (("participant_count", 200), ("duration_seconds", 1800)):
+    for key, high in (("participant_count", 10000), ("duration_seconds", 1800)):
         if type(data[key]) is not int or not 1 <= data[key] <= high:
             raise ValueError(f"{key} 범위는 1~{high} 정수입니다.")
     if type(data["seed"]) is not int:
