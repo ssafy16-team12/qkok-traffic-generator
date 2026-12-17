@@ -1,0 +1,3 @@
+# 실행 설정 예시입니다. 필드와 동작은 CLI 구현 시 확정합니다.
+scenario: scenarios/demo.example.yaml
+participant_count: 3

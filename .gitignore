@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+config.local.yaml
+config.local.yml
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
