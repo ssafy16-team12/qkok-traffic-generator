@@ -30,6 +30,26 @@ def check_participants(people: list[Participant], count: int) -> None:
         raise ValueError("참여자 수, 중복 ID와 쿠키를 확인하세요.")
 
 
+class OriginGuard(aiohttp.TraceConfig):
+    """검증한 출처의 세션만 사용하고 WebSocket 업그레이드 전 주소 변경을 거부한다."""
+
+    def __init__(self, origin: URL):
+        super().__init__()
+        self.origin = origin
+        self.socket_url = origin.with_scheme("wss") / "ws"
+        self.on_request_redirect.append(self.reject_redirect)
+        self.on_request_end.append(self.verify_response)
+
+    async def reject_redirect(self, *_):
+        raise PermissionError("리다이렉트를 허용하지 않습니다.")
+
+    async def verify_response(self, session, context, params):
+        response = params.response
+        if response.status == 101 and (response.history or response.url != self.socket_url):
+            response.close()
+            raise PermissionError("WebSocket 연결 주소가 일치하지 않습니다.")
+
+
 @asynccontextmanager
 async def session_for(base_url: str, person: Participant):
     origin = URL(base_url)
@@ -46,13 +66,8 @@ async def session_for(base_url: str, person: Participant):
     cookie["samesite"] = "Lax"
     jar.update_cookies(cookies, response_url=origin)
 
-    async def reject_redirect(*_):
-        raise PermissionError("다른 주소로 연결할 수 없습니다.")
-
-    trace = aiohttp.TraceConfig()
-    trace.on_request_redirect.append(reject_redirect)
     async with aiohttp.ClientSession(
-        trace_configs=[trace],
+        trace_configs=[OriginGuard(origin)],
         base_url=origin,
         cookie_jar=jar,
         timeout=aiohttp.ClientTimeout(total=10),

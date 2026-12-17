@@ -1,12 +1,17 @@
 """순수 WebSocket 위에서 사용하는 STOMP 1.2 일부."""
 
 import asyncio
+import json
 import re
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
+from uuid import UUID
 
 from aiohttp import ClientWebSocketResponse, WSMsgType
 from yarl import URL
+
+from .config import validate_text
+from .service import OriginGuard
 
 
 @dataclass(frozen=True)
@@ -169,6 +174,10 @@ async def channel(session, base_url: str, event_id: int, csrf: dict[str, str]):
     origin = URL(base_url)
     if origin.scheme != "https" or not origin.host or origin != origin.origin():
         raise ValueError("HTTPS 출처가 필요합니다.")
+    if not any(
+        isinstance(trace, OriginGuard) and trace.origin == origin for trace in session.trace_configs
+    ):
+        raise PermissionError("같은 출처에 고정된 참여자 세션이 필요합니다.")
     async with (
         session.ws_connect(
             origin.with_scheme("wss") / "ws",
@@ -183,8 +192,19 @@ async def channel(session, base_url: str, event_id: int, csrf: dict[str, str]):
 def chat_frame(event_id: int, body: bytes) -> Frame:
     if type(event_id) is not int or event_id < 1:
         raise ValueError("잘못된 행사 번호")
+    try:
+        payload = json.loads(body.decode("utf-8"))
+        if not isinstance(payload, dict) or set(payload) != {"clientMsgId", "text"}:
+            raise ValueError
+        key = payload["clientMsgId"]
+        if not isinstance(key, str) or str(UUID(key)) != key:
+            raise ValueError
+        validate_text(payload["text"])
+    except (ValueError, RecursionError):
+        raise ValueError("채팅 본문의 UUID와 텍스트만 허용합니다.") from None
+    # 전달받은 원문 대신 검증한 필드로 재구성해 중복 키도 전송하지 않는다.
     return Frame(
         "SEND",
         {"destination": f"/app/events/{event_id}/chat", "content-type": "application/json"},
-        body,
+        json.dumps(payload, ensure_ascii=False).encode(),
     )

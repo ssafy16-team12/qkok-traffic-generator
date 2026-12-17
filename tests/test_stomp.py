@@ -1,16 +1,24 @@
 import asyncio
+import json
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from yarl import URL
 
-from qkok_traffic_generator.stomp import Decoder, Frame, chat_frame, receive, subscribed
+from qkok_traffic_generator.service import OriginGuard, Participant, session_for
+from qkok_traffic_generator.stomp import Decoder, Frame, channel, chat_frame, receive, subscribed
+
+
+def message(text):
+    return json.dumps({"clientMsgId": str(uuid4()), "text": text}, ensure_ascii=False).encode()
 
 
 class FrameTest(unittest.TestCase):
     def test_split_utf8_combined_frames_and_heartbeats(self):
-        frame = chat_frame(5, "화면 보여요 👏".encode())
+        frame = chat_frame(5, message("화면 보여요 👏"))
         raw = frame.encode().encode()
         self.assertIn(f"content-length:{len(frame.body)}".encode(), raw)
         decoder = Decoder()
@@ -20,6 +28,18 @@ class FrameTest(unittest.TestCase):
         self.assertEqual(first.headers["destination"], "/app/events/5/chat")
         self.assertEqual(first.body, frame.body)
         self.assertEqual(second.body, b"ok")
+
+    def test_rejects_extra_fields_and_raw_text(self):
+        data = json.loads(message("안녕하세요"))
+        for body in (
+            b"plain",
+            b"{}",
+            b"[]",
+            json.dumps({**data, "expectedCluster": "answer"}).encode(),
+            json.dumps({**data, "clientMsgId": "invalid"}).encode(),
+        ):
+            with self.assertRaises(ValueError):
+                chat_frame(5, body)
 
     def test_invalid_header_and_length(self):
         for wire in (
@@ -35,6 +55,19 @@ class FrameTest(unittest.TestCase):
 
 
 class SessionTest(unittest.IsolatedAsyncioTestCase):
+    async def test_handshake_stays_on_participant_origin(self):
+        async with session_for("https://demo.example.invalid", Participant(1, "placeholder")) as s:
+            with self.assertRaises(PermissionError):
+                async with channel(s, "https://other.example.invalid", 1, {"test-csrf": "test"}):
+                    self.fail()
+            guard = next(t for t in s.trace_configs if isinstance(t, OriginGuard))
+            with self.assertRaises(PermissionError):
+                await guard.on_request_redirect.send(s, None, None)
+            response = Mock(status=101, history=[], url=URL("wss://other.example.invalid/ws"))
+            with self.assertRaises(PermissionError):
+                await guard.on_request_end.send(s, None, Mock(response=response))
+            response.close.assert_called_once()
+
     async def test_missing_csrf_and_error_response(self):
         from aiohttp import WSMessage, WSMsgType
 
@@ -79,7 +112,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
                     client.ws_connect("/ws", protocols=("v12.stomp",)) as ws,
                     subscribed(ws, "localhost", 3, {"test-csrf": "placeholder"}) as stream,
                 ):
-                    chat = chat_frame(3, f"반갑습니다 {index}".encode())
+                    chat = chat_frame(3, message(f"반갑습니다 {index}"))
                     await ws.send_str(chat.encode())
                     self.assertEqual((await anext(stream)).body, chat.body)
                 self.assertTrue(ws.closed)
