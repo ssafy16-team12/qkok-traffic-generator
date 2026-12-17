@@ -32,14 +32,45 @@ qkok-traffic rehearse
 - 예시는 12명이 초당 3명씩 입장을 준비하고, 준비가 끝난 뒤 60초 동안 일반 채팅 45건과 질문 15건을 계획합니다. 실제 전송은 0건입니다.
 - 명령어를 찾지 못하면 활성화한 가상환경에서 `python -m qkok_traffic_generator preview`로 실행합니다.
 
-## 설정 바꾸기
+## 규모를 낮추거나 높여서 리허설하기
+
+[큐콕 SPEC 4장](https://github.com/ssafy16-team12/qkok/blob/97293f2/docs/requirements/SPEC.md#4-비기능-요구사항과-규모)의 목표를 7단계로 나눴습니다. 처음에는 1단계, 방 하나로 시작합니다. 자동으로 단계를 올리지 않습니다.
+
+```bash
+qkok-traffic stages --rooms 2
+qkok-traffic preview --profile normal
+qkok-traffic rehearse --profile first-come --stage 1
+qkok-traffic preview --profile first-come --stage 7 --rooms 2
+qkok-traffic preview --profile announcement --stage 6 --rooms 2
+```
+
+| 단계 | 방당 접속 | 평시 60초 | 선착순 3초 | 발표 직후 3초 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 100 | 1 | 50 | 50 |
+| 2 | 500 | 5 | 250 | 250 |
+| 3 | 1,000 | 10 | 500 | 500 |
+| 4 | 2,500 | 25 | 1,250 | 1,250 |
+| 5 | 5,000 | 50 | 2,500 | 2,500 |
+| 6 | 7,500 | 75 | 3,750 | 3,750 |
+| 7 | 10,000 | 100 | 5,000 | 5,000 |
+
+- 표는 모두 방당 인원입니다. 두 방의 참여자 ID 범위는 분리합니다. `stages`는 선택한 방 수의 합계도 보여 줍니다.
+- `normal`은 1%, `first-come`은 50%가 한 번씩 일반 채팅을 보낼 계획입니다. 별도 참여 키워드가 없습니다. `announcement`는 절반이 현황판·내 당첨을 확인한다는 가정입니다. 조회 인원만 세며 API 호출 횟수는 미정입니다.
+- `preview`는 시간창, 인원, 중복·방 혼입과 초별 분포를 검사합니다. `rehearse`는 전체 연결 준비 시간을 기다리고 초별 계획을 표시합니다. 서버와 통신하지 않습니다. 7단계 두 방에서 준비에 약 200초가 걸리므로 빠른 확인은 `preview`를 사용하세요.
+- 단계별 설정은 [scale.example.yaml](scale.example.yaml)을 복사해 `-c`로 지정합니다. `stages`는 1%와 50%가 정수가 되도록 방당 100명 단위로 지정합니다. `--rooms`와 `--stage`는 파일보다 우선합니다. 준비 속도는 두 방 합산입니다. 채팅 속도는 선택한 상황의 인원과 시간으로 계산합니다.
+- 촬영이 어렵거나 실연동 중 지연·누락·거절이 생기면 Ctrl+C로 중단하고 같은 명령에서 `--stage 7`을 `--stage 6`처럼 낮추세요. 같은 시드와 환경에서 방별 접수·수신·저장과 지연을 다시 확인한 뒤 다음 단계로 넘어가세요. 두 방의 화면에 다른 방 채팅이 보이면 즉시 중단합니다.
+- 실연동에서 선착순은 시작 후 서버 접수 순서와 중복 당첨 여부를 확인합니다. 랜덤 추첨은 마감까지 채팅한 고유 참여자를 확인합니다. 호스트를 빼고 정원·유효 재고·대상자 중 최솟값과 대조하며 재고 0일 때 시작 차단도 확인합니다. 로컬에서 당첨자를 생성하지 않습니다.
+
+## 개별 채팅·질문 설정 바꾸기
+
+`--profile`을 생략하면 아래 설정을 사용합니다. 소규모 촬영과 질문 비율 조절에 적합합니다.
 
 [config.example.yaml](config.example.yaml)을 `config.local.yaml`로 복사한 뒤 `qkok-traffic preview -c config.local.yaml`로 확인합니다. 시나리오 파일 경로는 설정 파일을 기준으로 해석합니다.
 
 | 항목 | 의미 |
 | --- | --- |
 | `base_url`, `join_code` | 격리된 HTTPS 출처와 영문·숫자 참여 코드입니다. 셸 환경 변수 `QKOK_BASE_URL`이 있으면 주소를 덮어씁니다. .env 파일을 자동으로 읽지 않습니다. |
-| `participant_count` | 발화에 참여할 수 있는 인원 1~200명 |
+| `participant_count` | 발화에 참여할 수 있는 인원 1~10,000명 |
 | `connections_per_second` | 초당 연결 시작 예정 수 0.1~10 |
 | `messages_per_second` | 전체 초당 전송 상한 0.1~10 |
 | `duration_seconds` | 연결 준비 이후 채팅 시간 1~1800초 |
