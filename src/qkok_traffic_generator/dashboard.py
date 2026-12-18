@@ -112,7 +112,7 @@ class Dashboard:
             time.sleep(seconds)
             return
         deadline = self.monotonic() + seconds
-        while (remaining := deadline - self.monotonic()) > 0:
+        while (remaining := deadline - self.monotonic()) > 1e-9:
             key = self.read_key(min(remaining, 0.1))
             if key == "q":
                 raise KeyboardInterrupt

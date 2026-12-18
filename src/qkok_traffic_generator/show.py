@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import load, read_yaml, validate_text
+from .dashboard import Dashboard
 from .scale import build, check, load_scale
 from .schedule import Chat, plan
 
@@ -103,50 +104,94 @@ def confirm():
             return answer == ""
 
 
-def play(scale, scenes, realtime, auto):
+def play(scale, scenes, realtime, auto, board=None):
+    clock = board or time
     duration = sum(s.seconds for s in scenes)
     prep = (scale.people - 1) / scale.connections_per_second
     print(
         f"오프라인 촬영 | {scale.stage}단계 {scale.people}명 | 준비 {prep:.2f}초 + 본편 {duration}초 | 실제 전송 0건 | AI·당첨 미검증",
         flush=True,
     )
-    start = time.monotonic()
+    start = clock.monotonic()
     if realtime:
-        time.sleep(prep)
+        if board:
+            while (left := start + prep - clock.monotonic()) > 0:
+                board.draw(
+                    f"촬영 준비 / {scale.stage}단계",
+                    prep - left,
+                    prep,
+                    [f"접속 계획 {scale.people}명"],
+                    "본편 시작 대기",
+                )
+                clock.sleep(min(1, left))
+        else:
+            clock.sleep(prep)
     start += prep
     offset = 0
     messages = questions = reads = 0
-    for number, scene in enumerate(scenes, 1):
-        print(
-            f"\n[{number}/{len(scenes)}] {offset:03}초 {scene.title} ({scene.seconds}초)",
-            flush=True,
+
+    def display(at, detail, heading):
+        board.draw(
+            heading,
+            at,
+            duration,
+            [
+                f"{scale.stage}단계 · {scale.people}명  /  누적 계획",
+                f"일반 {messages - questions}건  ·  질문 {questions}건  ·  조회 {reads}명",
+            ],
+            detail,
         )
+
+    for number, scene in enumerate(scenes, 1):
+        heading = f"[{number}/{len(scenes)}] {scene.title}"
+        latest = "장면 시작"
+        if not board:
+            print(f"\n{heading} | {offset:03}초 시작 ({scene.seconds}초)", flush=True)
+
         buckets = Counter(int(c.at) for c in scene.chats)
         index = 0
         for second in range(scene.seconds):
             tick = offset + second
             if realtime:
-                time.sleep(max(0, start + tick - time.monotonic()))
+                clock.sleep(max(0, start + tick - clock.monotonic()))
             if second in scene.gates:
-                print(f"{tick:03}초 | 호스트 확인 | {scene.gates[second]}", flush=True)
+                latest = f"호스트 확인 | {scene.gates[second]}"
+                if board:
+                    display(tick, latest, heading)
+                else:
+                    print(f"{tick:03}초 | {latest}", flush=True)
                 if realtime and not auto:
-                    paused = time.monotonic()
-                    if not confirm():
-                        print("진행 중단 | 실제 전송 0건")
-                        return 130
-                    start += time.monotonic() - paused
+                    if board and board.keys:
+                        board.hold(host=True)
+                    else:
+                        paused = clock.monotonic()
+                        if not confirm():
+                            print("진행 중단 | 실제 전송 0건")
+                            return 130
+                        start += clock.monotonic() - paused
             size = buckets[second]
             group = scene.chats[index : index + size]
             index += size
             messages += size
             questions += sum(c.question_id is not None for c in group)
             reads += scene.reads[second]
+            if board:
+                if size:
+                    latest = (
+                        f"이번 초 {size}건 예정 | {group[0].text}"
+                        if size > 1
+                        else f"참여자 {group[0].participant} | {group[0].question_id or '일반'} | {group[0].text}"
+                    )
+                if scene.reads[second]:
+                    latest = f"이번 초 조회 {scene.reads[second]}명 예정"
+                display(tick, latest, heading)
+                continue
             if size > 10:
                 print(f"{tick:03}초 | 채팅 {size}건 예정 | 예시 {group[0].text}", flush=True)
             else:
                 for c in group:
                     if realtime and c.at > second:
-                        time.sleep(max(0, start + offset + c.at - time.monotonic()))
+                        clock.sleep(max(0, start + offset + c.at - clock.monotonic()))
                     print(
                         f"{offset + c.at:06.2f}초 | 참여자 {c.participant} | {c.question_id or '일반'} | {c.text}",
                         flush=True,
@@ -155,7 +200,9 @@ def play(scale, scenes, realtime, auto):
                 print(f"{tick:03}초 | 조회 {scene.reads[second]}명 예정", flush=True)
         offset += scene.seconds
         if realtime:
-            time.sleep(max(0, start + offset - time.monotonic()))
+            clock.sleep(max(0, start + offset - clock.monotonic()))
+    if board:
+        display(duration, "촬영 진행표 완료", heading)
     print(
         f"진행표 완료 | 일반 {messages - questions}건 | 질문 {questions}건 | 조회 {reads}명 예정 | 실제 전송 0건"
     )
@@ -170,8 +217,17 @@ def main():
     parser.add_argument(
         "--auto", action="store_true", help="호스트 확인에서 대기하지 않고 시간표만 재생"
     )
+    parser.add_argument(
+        "--dashboard", action="store_true", help="실시간 장면과 누적 계획을 한 화면에 표시"
+    )
     args = parser.parse_args()
     try:
+        if args.dashboard:
+            if args.mode != "rehearse":
+                parser.error("--dashboard는 rehearse에서 사용하세요.")
+            scale, scenes = load_show(args.config, args.stage)
+            with Dashboard() as board:
+                return play(scale, scenes, True, args.auto, board)
         return play(*load_show(args.config, args.stage), args.mode == "rehearse", args.auto)
     except ValueError as error:
         parser.error(str(error))
