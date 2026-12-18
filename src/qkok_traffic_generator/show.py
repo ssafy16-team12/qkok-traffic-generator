@@ -145,6 +145,8 @@ def play(scale, scenes, realtime, auto):
                 print(f"{tick:03}초 | 채팅 {size}건 예정 | 예시 {group[0].text}", flush=True)
             else:
                 for c in group:
+                    if realtime and c.at > second:
+                        time.sleep(max(0, start + offset + c.at - time.monotonic()))
                     print(
                         f"{offset + c.at:06.2f}초 | 참여자 {c.participant} | {c.question_id or '일반'} | {c.text}",
                         flush=True,

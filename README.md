@@ -32,6 +32,21 @@ qkok-traffic rehearse
 - 예시는 12명이 초당 3명씩 입장을 준비하고, 준비가 끝난 뒤 60초 동안 일반 채팅 45건과 질문 15건을 계획합니다. 실제 전송은 0건입니다.
 - 명령어를 찾지 못하면 활성화한 가상환경에서 `python -m qkok_traffic_generator preview`로 실행합니다.
 
+## 3분 통합 촬영 리허설
+
+```bash
+qkok-show preview
+qkok-show rehearse --stage 1
+qkok-show rehearse --auto --stage 3
+```
+
+[진행표](presentation.yaml)는 **입장과 인사 → 프로젝트 Q&A → 답변 전환 → 선착순 → 반응 → 발표 직후 조회 → 랜덤 추첨 → 마무리** 순서입니다. 한 방의 1단계가 기본입니다. 준비 시간과 호스트 대기는 본편 180초에서 제외합니다.
+
+- `preview`는 예정 시각과 대사를 즉시 출력합니다. `rehearse`는 시간에 맞춰 진행하고 호스트 확인 지점에서 멈춥니다. 실제 화면을 확인한 뒤 Enter로 계속합니다. q와 Enter로 중단하며 Ctrl+C는 언제든 사용할 수 있습니다. `--auto`는 대기 없이 시간만 맞추는 연습용입니다.
+- 본편 67초에 답변을 시작하고 77초에 답변 완료 상태를 확인합니다. 98초에 선착순을 시작하고 125초에 결과 화면을 확인합니다. 호스트 동작을 자동으로 실행하거나 당첨자를 생성하지 않습니다.
+- 장면 구성은 `-c`로 바꿉니다. 초 단위 `gates`가 같은 시각의 채팅보다 먼저 실행됩니다. 장면별 `source`는 설정 파일 기준 상대 경로, first-come 또는 announcement입니다. 짧은 대사는 `lines`에 순서대로 씁니다. 장면을 잇는 과정에서 질문 ID가 중복되거나 사용자별 간격이 1.3초 미만이면 중단합니다.
+- 발표 질문과 재질문은 각각 `qkok-check -c presets/showcase.yaml`, `qkok-check -c presets/answer.yaml`로 별도 확인합니다. 이때 시각은 해당 장면 기준입니다. 초당 10건을 넘는 구간은 합계와 한 문장만 표시합니다.
+
 ## 규모를 낮추거나 높여서 리허설하기
 
 [큐콕 SPEC 4장](https://github.com/ssafy16-team12/qkok/blob/97293f2/docs/requirements/SPEC.md#4-비기능-요구사항과-규모)의 목표를 7단계로 나눴습니다. 처음에는 1단계, 방 하나로 시작합니다. 자동으로 단계를 올리지 않습니다.
