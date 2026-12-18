@@ -35,3 +35,4 @@ scale.local.yaml
 
 # 로컬 테스트 쿠폰
 demo-output/
+demo.local.yaml
