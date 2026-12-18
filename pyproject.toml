@@ -6,10 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "qkok-traffic-generator"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["aiohttp>=3.12,<4", "PyYAML>=6,<7"]
-
-[project.optional-dependencies]
-coupons = ["Pillow>=11,<13"]
+dependencies = ["aiohttp>=3.12,<4", "PyYAML>=6,<7", "Pillow>=11,<13"]
 
 [project.scripts]
 qkok-traffic = "qkok_traffic_generator.cli:main"
