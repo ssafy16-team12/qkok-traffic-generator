@@ -5,6 +5,7 @@ import asyncio
 from pathlib import Path
 
 from .config import Scenario, Settings, load
+from .dashboard import Dashboard
 from .ramp import run_ramp
 from .scale import PROFILES, list_stages, load_scale, run_scale
 from .schedule import plan
@@ -67,6 +68,9 @@ def main() -> int:
         "--to-stage", type=int, help="ramp에서 실행할 마지막 단계 (기본은 단일 단계)"
     )
     parser.add_argument("--report", type=Path, help="ramp 결과를 저장할 새 JSONL 파일")
+    parser.add_argument(
+        "--dashboard", action="store_true", help="ramp의 단계별 처리 현황을 한 화면에서 확인"
+    )
     args = parser.parse_args()
     if args.mode == "live":
         parser.error("실제 연결 차단 — 일괄 발급, CSRF, 입장, 구독 승인과 배치 계약 확인 필요")
@@ -76,11 +80,14 @@ def main() -> int:
                 parser.error("ramp는 --profile로 상황을 지정하세요.")
             scale = load_scale(args.config or Path("scale.example.yaml"), args.stage, args.rooms)
             try:
+                if args.dashboard:
+                    with Dashboard() as board:
+                        return run_ramp(scale, args.profile, args.to_stage, args.report, board)
                 return run_ramp(scale, args.profile, args.to_stage, args.report)
             except OSError:
                 parser.error("실행 또는 기록 실패. 새 결과 파일 경로와 쓰기 권한을 확인하세요.")
-        if args.to_stage is not None or args.report:
-            parser.error("--to-stage, --report는 ramp 전용입니다.")
+        if args.to_stage is not None or args.report or args.dashboard:
+            parser.error("--to-stage, --report, --dashboard는 ramp 전용입니다.")
         if args.mode == "stages" or args.profile:
             if args.mode == "stages" and (args.profile or args.stage is not None):
                 parser.error("stages는 모든 단계와 상황을 표시합니다. --rooms만 지정하세요.")
