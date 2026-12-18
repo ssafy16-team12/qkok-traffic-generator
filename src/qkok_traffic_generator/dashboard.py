@@ -61,7 +61,10 @@ class Dashboard:
 
         if not select.select([sys.stdin], [], [], timeout)[0]:
             return ""
-        return os.read(sys.stdin.fileno(), 1).decode("ascii", "ignore").lower()
+        token = os.read(sys.stdin.fileno(), 1)
+        if not token:
+            raise KeyboardInterrupt
+        return token.decode("ascii", "ignore").lower()
 
     def paint(self, hint=""):
         if self.screen:
