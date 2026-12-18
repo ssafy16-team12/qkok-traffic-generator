@@ -80,6 +80,22 @@ qkok-traffic preview --profile announcement --stage 6 --rooms 2
 
 설정 상한은 리허설용입니다. 서비스 수용량은 측정하지 않았습니다. 사용자별로 한 번 발화하면 1.3~3.7초간 쉬며, 가능한 사람이 없으면 다음 발화를 늦춥니다. 일반 문장은 목록을 섞어 한 바퀴씩 사용합니다. 질문은 파일 순서대로 한 번씩만 사용합니다. 질문을 소진하면 일반 채팅으로 채우며 비율이 1이면 더 이상 발화하지 않습니다.
 
+## 행사별 채팅 고르기
+
+32초 동안 일반 채팅 24건과 질문 8건이 섞입니다. 유사 질문 두 주제는 각각 세 명이 묻고 나머지 두 질문은 단독 그룹을 기대합니다. 아래 파일 이름을 바꿔 실행합니다.
+
+| 설정 | 행사 | 유사 질문 주제 |
+| --- | --- | --- |
+| [showcase.yaml](presets/showcase.yaml) | SSAFY 발표회 | 백엔드 기술, 코드 공개 |
+| [careers.yaml](presets/careers.yaml) | 채용 설명회 | 마감 시각, 포트폴리오 |
+| [festival.yaml](presets/festival.yaml) | 대학 축제 | 초대 가수 무대, 분실물 부스 |
+
+```bash
+qkok-traffic preview -c presets/showcase.yaml
+qkok-traffic rehearse -c presets/showcase.yaml
+qkok-check -c presets/showcase.yaml
+```
+
 ## 촬영 준비
 
 1. `preview`로 질문별 참여자와 노출 시각을 점검합니다. 질문 ID는 두 YAML에 같은 키로 한 번씩 기록합니다. 한 문장은 1~500자입니다.
