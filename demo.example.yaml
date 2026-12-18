@@ -1,0 +1,15 @@
+# 실제 격리 DB에 로그인한 호스트의 사용자 번호로 교체한 후 demo.local.yaml로 저장합니다.
+host_id: null
+title: 큐콕 발표 리허설
+participants: 100
+giveaways:
+  - type: FIRST_COME
+    prize_name: 아이스 아메리카노
+    style: coffee
+    capacity: 10
+    stock: 10
+  - type: RANDOM
+    prize_name: 치킨 교환권
+    style: chicken
+    capacity: 3
+    stock: 3
