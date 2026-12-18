@@ -70,13 +70,18 @@ def run_stage(scale, row, update=progress):
                 last_update = row.elapsed_seconds
                 continue
             remaining = at - row.elapsed_seconds
-            if remaining <= 0:
+            if remaining <= 1e-9:
                 return
             time.sleep(min(remaining, 0.25))
 
     try:
         for index in range(scale.rooms * scale.people):
-            wait_until(index / scale.connections_per_second)
+            at = index / scale.connections_per_second
+            wait_until(at)
+            if row.elapsed_seconds - at >= 0.1:
+                row.max_lag_ms = (row.elapsed_seconds - at) * 1000
+                row.status = "late"
+                return
             decoders.append(Decoder())
             row.prepared += 1
         # 준비 지연이 채팅 구간의 몰아 처리로 이어지지 않게 시작점을 새로 잡는다.
