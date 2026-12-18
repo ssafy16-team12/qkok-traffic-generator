@@ -32,3 +32,6 @@ Thumbs.db
 observed*.yaml
 observed*.yml
 scale.local.yaml
+
+# 로컬 테스트 쿠폰
+demo-output/
