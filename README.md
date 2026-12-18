@@ -150,3 +150,25 @@ qkok-coupons --take take01 --style coffee --count 10
 `coffee`, `chicken`, `gift` 중 하나를 골라 한 번에 1~1,000장을 만듭니다. 실제 교환이 불가능한 촬영용 이미지입니다. 새 폴더 `demo-output/take01/`에 PNG와 수기 등록용 `codes.csv`를 저장합니다. 목록은 파일명과 직접 입력할 가상 코드를 짝지어 줍니다. 코드와 이미지는 버전 관리와 화면 공유에서 제외하세요.
 
 `COMPLETE`가 있는 회차만 사용합니다. 실패했거나 이미 존재하는 회차는 덮어쓰지 않습니다. 다른 이름을 선택해 다시 실행하세요. 이 명령은 로컬 파일만 생성합니다. 서비스의 중복 검사·업로드·당첨은 별도 검증 대상입니다.
+
+## 격리된 시연 DB에 사용자 준비하기
+
+서버에서만 실행합니다. 채팅 PC에는 DB 비밀번호를 제공하지 마세요. [큐콕 V2](https://github.com/ssafy16-team12/qkok/blob/97293f2/backend/src/main/resources/db/migration/V2__create_core_schema.sql)를 적용한 별도의 PostgreSQL 인스턴스를 준비합니다. 운영 인스턴스와 포트 포워딩은 사용하지 않습니다.
+
+1. 시연 전용 인스턴스에 `qkok_demo` DB를 만들고 큐콕의 Flyway 마이그레이션을 적용하세요. 서버의 IPv4 루프백에서만 DB에 연결합니다. PostgreSQL의 호스트 인증은 SCRAM을 사용하세요.
+2. 관리자가 저장소 루트에서 `psql -X -v ON_ERROR_STOP=1 -d qkok_demo -f tools/bootstrap.sql`을 **최초 한 번** 실행합니다. 접속하려는 인스턴스가 맞는지 먼저 확인하세요. 이 스크립트는 클러스터에 전용 역할 `qkok_seed`와 별도 추적 스키마를 생성합니다. 역할이나 스키마가 이미 있으면 중단합니다. 기존 큐콕 테이블의 구조를 바꾸지 않습니다.
+3. 같은 인스턴스의 관리자 psql에서 `\password qkok_seed`로 전용 비밀번호를 지정합니다. 실행 셸에서 시크릿 저장소를 통해 `QKOK_DEMO_PGPASSWORD`를 주입합니다. 포트는 `QKOK_DEMO_PGPORT`로 지정합니다(기본 5432). .env 파일은 자동으로 읽지 않습니다.
+4. 새 버전 설치 후 먼저 계획을 확인합니다.
+
+```bash
+python -m pip install -e .
+qkok-seed doctor
+qkok-seed users --count 100 --dry-run
+qkok-seed users --count 100 --apply
+qkok-seed doctor
+```
+
+- 접속 대상은 127.0.0.1의 전용 DB와 역할로 고정합니다. 관리자만 만들 수 있는 표식과 권한, 사용자 필드와 추적 기록을 점검합니다. 이 검사는 인프라 격리를 대신할 수 없습니다.
+- `--apply`를 생략하면 읽기 전용입니다. 수량은 두 방 합산 목표 1~20,000명입니다. 예를 들어 기존 100명에서 500명으로 올리면 400명만 추가합니다. 수량을 낮춰도 삭제하지 않습니다. 같은 DB의 준비 작업은 트랜잭션 잠금으로 직렬화합니다.
+- 큐콕의 제약에 맞춰 provider에는 google, subject에는 시연 전용 `qkok-demo:v1:<일련번호>`를 사용합니다. ID는 DB가 발급하고 `qkok_rehearsal.actors`에 연결합니다. 기존 계정을 가져오지 않습니다. 충돌이나 누락 시 중단합니다. 실제 Google 계정은 생성하지 않습니다.
+- 준비된 사용자 행만으로는 로그인하거나 채팅할 수 없습니다. 서버 측 JWT 일괄 발급, 본인 확인, 행사 입장과 실제 구독은 별도 절차입니다. 서명 키는 이 도구에서 받지 않습니다.

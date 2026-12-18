@@ -52,6 +52,9 @@ def database(apply: bool):
               AND NOT has_schema_privilege('qkok_rehearsal','CREATE')
               AND NOT has_table_privilege('qkok_rehearsal.marker','INSERT,UPDATE,DELETE,TRUNCATE')
               AND NOT has_table_privilege('public.users','UPDATE,DELETE,TRUNCATE')
+              AND has_table_privilege('public.users','INSERT')
+              AND has_table_privilege('qkok_rehearsal.actors','INSERT')
+              AND NOT has_table_privilege('qkok_rehearsal.actors','UPDATE,DELETE,TRUNCATE')
             FROM pg_roles WHERE rolname=current_user
         """).fetchone()
         if safe != (True,):
