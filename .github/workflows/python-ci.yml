@@ -22,7 +22,7 @@ jobs:
       - name: 시연 도구 의존성 설치
         run: |
           if test -f pyproject.toml; then
-            python -m pip install .
+            python -m pip install '.[coupons]'
           else
             # 초기 CLI PR 병합 전 독립적인 통신 모듈 검사
             python -m pip install "aiohttp>=3.12,<4" "PyYAML>=6,<7"
