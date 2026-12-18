@@ -53,18 +53,18 @@ def progress(row):
     )
 
 
-def run_stage(scale, row, update=progress):
+def run_stage(scale, row, update=progress, clock=time):
     actions = build(scale, row.profile)
     check(scale, row.profile, actions)
     _, duration = target(scale.people, row.profile)
-    start = time.monotonic()
+    start = clock.monotonic()
     last_update = -1.0
     decoders = []
 
     def wait_until(at):
         nonlocal last_update
         while True:
-            row.elapsed_seconds = time.monotonic() - start
+            row.elapsed_seconds = clock.monotonic() - start
             if row.elapsed_seconds - last_update >= 1:
                 update(row)
                 last_update = row.elapsed_seconds
@@ -72,7 +72,7 @@ def run_stage(scale, row, update=progress):
             remaining = at - row.elapsed_seconds
             if remaining <= 1e-9:
                 return
-            time.sleep(min(remaining, 0.25))
+            clock.sleep(min(remaining, 0.25))
 
     try:
         for index in range(scale.rooms * scale.people):
@@ -85,7 +85,7 @@ def run_stage(scale, row, update=progress):
             decoders.append(Decoder())
             row.prepared += 1
         # 준비 지연이 채팅 구간의 몰아 처리로 이어지지 않게 시작점을 새로 잡는다.
-        base = time.monotonic() - start
+        base = clock.monotonic() - start
         for item in actions:
             at = base + item.at
             wait_until(at)
@@ -99,7 +99,7 @@ def run_stage(scale, row, update=progress):
             else:
                 row.encoded_bytes += roundtrip(decoders[item.participant - 1], item.room, item.text)
                 row.frames += 1
-        row.status = "completed" if time.monotonic() - start <= base + duration else "late"
+        row.status = "completed" if clock.monotonic() - start <= base + duration else "late"
         if row.status == "completed":
             wait_until(base + duration)
     except KeyboardInterrupt:
@@ -109,10 +109,10 @@ def run_stage(scale, row, update=progress):
         row.status = "failed"
         raise
     finally:
-        row.elapsed_seconds = time.monotonic() - start
+        row.elapsed_seconds = clock.monotonic() - start
 
 
-def run_ramp(scale: Scale, profile: str, end: int | None, report: Path | None) -> int:
+def run_ramp(scale: Scale, profile: str, end: int | None, report: Path | None, board=None) -> int:
     last = scale.stage if end is None else end
     if not scale.stage <= last <= len(scale.stages):
         raise ValueError("끝 단계는 시작 단계 이상, 마지막 단계 이하여야 합니다.")
@@ -125,13 +125,23 @@ def run_ramp(scale: Scale, profile: str, end: int | None, report: Path | None) -
             current = replace(scale, stage=stage)
             planned = target(current.people, profile)[0] * current.rooms
             row = Result(stage, current.rooms, current.people, profile, planned)
+            duration = (
+                current.people * current.rooms - 1
+            ) / current.connections_per_second + target(current.people, profile)[1]
+
+            def update(result, seconds=duration):
+                if board:
+                    board.ramp(result, seconds)
+                else:
+                    progress(result)
+
             try:
-                run_stage(current, row)
+                run_stage(current, row, update, board or time)
             finally:
                 if stream is not None:
                     stream.write(json.dumps(asdict(row)) + "\n")
                     stream.flush()
-                progress(row)
+                update(row)
             if row.status != "completed":
                 print(f"다음 단계 중단 | 시작 단계 권장값 --stage {max(1, stage - 1)}")
                 return 1

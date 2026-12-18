@@ -32,6 +32,23 @@ qkok-traffic rehearse
 - 예시는 12명이 초당 3명씩 입장을 준비하고, 준비가 끝난 뒤 60초 동안 일반 채팅 45건과 질문 15건을 계획합니다. 실제 전송은 0건입니다.
 - 명령어를 찾지 못하면 활성화한 가상환경에서 `python -m qkok_traffic_generator preview`로 실행합니다.
 
+## 터미널 대시보드
+
+```bash
+qkok-show rehearse --dashboard
+qkok-traffic ramp --profile first-come --stage 1 --to-stage 3 --dashboard --report demo-run.jsonl
+```
+
+촬영 화면은 현재 장면·진행 시간·누적 일반 채팅과 질문 계획·최근 대사를 표시합니다. 단계별 부하 화면에서는 로컬 디코더 준비 인원, 처리한 프레임과 바이트 수, 예정 시각 대비 지연을 확인합니다. 서버가 접수하거나 AI가 처리한 수치는 표시하지 않습니다.
+
+| 조작 | 동작 |
+| --- | --- |
+| P | 진행 중 일시정지, 다시 누르면 재개 |
+| Enter | 호스트 확인 후 계속 |
+| Q 또는 Ctrl+C | 종료. 부하 실행 중에는 지정한 파일에 중단 상태를 남깁니다. |
+
+대기 시간은 진행 시간에서 빠집니다. 호스트 대기 없이 전체 장면을 연습하려면 `qkok-show rehearse --dashboard --auto`를 사용하세요. 가로 100칸 이상을 권장합니다. POSIX 터미널과 Windows Terminal에서 대화형 표시를 지원합니다. 파일로 출력하거나 지원하지 않는 환경에서는 일반 텍스트로 기록합니다. 단축키가 없는 환경에서는 Ctrl+C로 종료합니다.
+
 ## 3분 통합 촬영 리허설
 
 ```bash
