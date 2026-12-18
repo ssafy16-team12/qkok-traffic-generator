@@ -3,6 +3,7 @@
 import argparse
 import os
 from contextlib import contextmanager
+from pathlib import Path
 
 import psycopg
 
@@ -135,6 +136,15 @@ def main() -> int:
     users = commands.add_parser("users", allow_abbrev=False, help="시연 사용자 확보")
     users.add_argument("--count", type=count_arg, required=True)
     add_mode(users)
+    for command in ("demo", "prizes"):
+        sub = commands.add_parser(
+            command,
+            allow_abbrev=False,
+            help="행사 준비" if command == "demo" else "LIVE 회차 경품 최초 등록",
+        )
+        sub.add_argument("--take", required=True, help="촬영 회차 이름")
+        sub.add_argument("-c", "--config", type=Path, default=Path("demo.local.yaml"))
+        add_mode(sub)
     args = parser.parse_args()
     apply = getattr(args, "apply", False)
     try:
@@ -142,6 +152,16 @@ def main() -> int:
             if args.command == "doctor":
                 count = inspect_users(db)
                 message = f"시연 DB·사용자 구조 확인 | 등록 {count}명 | 인증·입장·AI 미검증"
+            elif args.command in ("demo", "prizes"):
+                from .takes import prepare_room, read_take
+
+                config = read_take(args.config, args.take)
+                if args.command == "demo":
+                    message = prepare_room(db, args.take, config, apply)
+                else:
+                    from .stock import prepare_prizes
+
+                    message = prepare_prizes(db, args.take, config, apply)
             else:
                 current, missing = ensure_users(db, args.count, apply)
                 message = f"기존 {current}명 | 추가 {missing}명 | 목표 {args.count}명"
