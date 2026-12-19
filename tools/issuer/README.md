@@ -29,6 +29,8 @@ export SPRING_CONFIG_ADDITIONAL_LOCATION="file:$HOME/.qkok-demo-issuer/verify.pr
 
 ## 3. 촬영 직전
 
+회차별 점검은 [#37](https://github.com/ssafy16-team12/qkok-traffic-generator/pull/37)부터 지원합니다. 저장소 루트에서 `python -m pip install -e .`로 같은 버전의 CLI를 설치하고, 아래 두 명령에서 day-1을 준비한 회차 이름으로 바꾸세요. 점검에 실패하면 발급을 중단하세요.
+
 ```bash
 qkok-seed doctor --take day-1
 bash tools/issuer/run.sh issue day-1 12
