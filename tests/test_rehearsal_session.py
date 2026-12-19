@@ -1,4 +1,4 @@
-"""시연 도구의 로컬 연결 검증. 실제 큐콕의 CSRF, 구독 승인, 접수 응답은 모사하지 않는다."""
+"""시연 도구의 로컬 연결 검증. REST는 실제 계약을, 방 전파는 로컬 에코를 사용한다."""
 
 import asyncio
 import json
@@ -65,12 +65,15 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         self.redirect = False
         self.sent = []
         self.closed = set()
-        self.headers = {i: {"test-csrf": f"test-only-{i}"} for i in self.paths}
+        self.headers = {i: {"X-XSRF-TOKEN": f"test-only-{i}"} for i in self.paths}
         with tempfile.TemporaryDirectory() as directory:
             tls, self.trust = await asyncio.to_thread(tls_contexts, directory)
         app = web.Application()
         app.router.add_get("/api/me", self.handle)
         app.router.add_get("/api/events/by-code/DEMO2026", self.handle)
+        self.bad_csrf = False
+        app.router.add_get("/api/csrf", self.handle)
+        app.router.add_get("/api/events/7", self.handle)
         app.router.add_post("/api/events/7/join", self.handle)
         app.router.add_get("/ws", self.handle)
         server = TestServer(app, host="127.0.0.1")
@@ -86,10 +89,26 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         self.paths[user].append(request.path)
         if request.path == "/api/me":
             return web.json_response({"id": user})
+        if request.path == "/api/csrf":
+            token = self.headers[user][service.CSRF_HEADER]
+            response = web.json_response({"headerName": service.CSRF_HEADER, "token": token})
+            response.set_cookie(
+                service.CSRF_COOKIE,
+                "different" if self.bad_csrf else token,
+                secure=True,
+                httponly=True,
+                samesite="Lax",
+            )
+            return response
         if request.path.endswith("/join"):
-            if request.headers.get("test-csrf") != self.headers[user]["test-csrf"]:
+            if request.cookies.get(service.CSRF_COOKIE) != self.headers[user][service.CSRF_HEADER]:
                 raise web.HTTPForbidden()
-            return web.json_response({})
+            if request.headers.get("X-XSRF-TOKEN") != self.headers[user]["X-XSRF-TOKEN"]:
+                raise web.HTTPForbidden()
+        if request.path.endswith("/join") or request.path == "/api/events/7":
+            return web.json_response(
+                {"id": 7, "title": "시연", "status": "LIVE", "myRole": "PARTICIPANT"}
+            )
         if request.path != "/ws":
             return web.json_response({"id": 7, "status": "LIVE"})
         if self.redirect:
@@ -103,7 +122,7 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         async for message in ws:
             for frame in decoder.feed(message.data.encode()):
                 if frame.command == "CONNECT":
-                    if frame.headers.get("test-csrf") != self.headers[user]["test-csrf"]:
+                    if frame.headers.get("X-XSRF-TOKEN") != self.headers[user]["X-XSRF-TOKEN"]:
                         await ws.close()
                         return ws
                     await ws.send_str(stomp.Frame("CONNECTED", {"version": "1.2"}).encode())
@@ -152,10 +171,8 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(10), AsyncExitStack() as stack:
             for person in self.people:
                 session = await self.open_session(stack, person)
-                await service.identify(session, person)
-                event = await service.live_event(session, settings.join_code)
-                csrf = self.headers[person.user_id]
-                await service.join(session, event, csrf)
+                event = 7
+                csrf = await service.enter(session, person, settings.join_code, event)
                 channels[person.user_id] = await stack.enter_async_context(
                     stomp.channel(session, self.origin, event, csrf)
                 )
@@ -170,7 +187,15 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.closed, {1, 2})
         for paths in self.paths.values():
             self.assertEqual(
-                paths, ["/api/me", "/api/events/by-code/DEMO2026", "/api/events/7/join", "/ws"]
+                paths,
+                [
+                    "/api/me",
+                    "/api/events/by-code/DEMO2026",
+                    "/api/csrf",
+                    "/api/events/7/join",
+                    "/api/events/7",
+                    "/ws",
+                ],
             )
         self.assertEqual(len(items), len(self.sent))
         for item, (user, headers, payload) in zip(items, self.sent, strict=True):
@@ -180,3 +205,14 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(payload), {"clientMsgId", "text"})
             self.assertEqual(UUID(payload["clientMsgId"]).version, 4)
             self.assertEqual(payload["text"], item.text)
+
+    async def test_wrong_room_or_csrf_stops_before_join(self):
+        async with AsyncExitStack() as stack:
+            person = self.people[0]
+            session = await self.open_session(stack, person)
+            with self.assertRaises(PermissionError):
+                await service.enter(session, person, "DEMO2026", 8)
+            self.bad_csrf = True
+            with self.assertRaises(PermissionError):
+                await service.enter(session, person, "DEMO2026", 7)
+            self.assertNotIn("/api/events/7/join", self.paths[1])

@@ -73,7 +73,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     if args.mode == "live":
-        parser.error("실제 연결 차단 — 일괄 발급, CSRF, 입장, 구독 승인과 배치 계약 확인 필요")
+        parser.error("실채팅 차단 — CONNECT 검증·구독 승인·SEND 처리와 방 배치 계약 확인 필요")
     try:
         if args.mode == "ramp":
             if not args.profile:

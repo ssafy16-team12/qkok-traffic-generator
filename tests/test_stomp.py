@@ -9,7 +9,15 @@ from aiohttp.test_utils import TestClient, TestServer
 from yarl import URL
 
 from qkok_traffic_generator.service import OriginGuard, Participant, session_for
-from qkok_traffic_generator.stomp import Decoder, Frame, channel, chat_frame, receive, subscribed
+from qkok_traffic_generator.stomp import (
+    Decoder,
+    Frame,
+    SessionExpired,
+    channel,
+    chat_frame,
+    receive,
+    subscribed,
+)
 
 
 def message(text):
@@ -58,7 +66,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
     async def test_handshake_stays_on_participant_origin(self):
         async with session_for("https://demo.example.invalid", Participant(1, "placeholder")) as s:
             with self.assertRaises(PermissionError):
-                async with channel(s, "https://other.example.invalid", 1, {"test-csrf": "test"}):
+                async with channel(s, "https://other.example.invalid", 1, {"X-XSRF-TOKEN": "test"}):
                     self.fail()
             guard = next(t for t in s.trace_configs if isinstance(t, OriginGuard))
             with self.assertRaises(PermissionError):
@@ -110,7 +118,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
             async def participant(index):
                 async with (
                     client.ws_connect("/ws", protocols=("v12.stomp",)) as ws,
-                    subscribed(ws, "localhost", 3, {"test-csrf": "placeholder"}) as stream,
+                    subscribed(ws, "localhost", 3, {"X-XSRF-TOKEN": "placeholder"}) as stream,
                 ):
                     chat = chat_frame(3, message(f"반갑습니다 {index}"))
                     await ws.send_str(chat.encode())
@@ -133,3 +141,11 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
             ]
             * 3,
         )
+
+    async def test_session_expiry(self):
+        from aiohttp import WSMessage, WSMsgType
+
+        socket = AsyncMock()
+        socket.receive.return_value = WSMessage(WSMsgType.CLOSE, 4401, "SESSION_EXPIRED")
+        with self.assertRaises(SessionExpired):
+            await anext(receive(socket))

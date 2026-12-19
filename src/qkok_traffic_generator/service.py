@@ -1,4 +1,4 @@
-"""계약이 확정된 뒤 연결할 큐콕 REST·WebSocket 클라이언트 구성 요소."""
+"""큐콕 REST 입장 및 사용자별 인증 세션."""
 
 import re
 from contextlib import asynccontextmanager
@@ -94,30 +94,70 @@ async def live_event(session, join_code: str) -> int:
         if response.status != 200:
             raise ValueError("행사 조회 실패")
         data = await response.json()
-        if data.get("status") != "LIVE" or type(data.get("id")) is not int or data["id"] < 1:
+        if (
+            not isinstance(data, dict)
+            or data.get("status") != "LIVE"
+            or type(data.get("id")) is not int
+            or data["id"] < 1
+        ):
             raise ValueError("진행 중인 행사가 아닙니다.")
         return data["id"]
 
 
-async def join(session, event_id: int, csrf: dict[str, str]) -> dict:
-    if type(event_id) is not int or event_id < 1:
-        raise ValueError("행사 번호를 확인하세요.")
+CSRF_HEADER = "X-XSRF-TOKEN"
+CSRF_COOKIE = "__Host-qkok-csrf"
+
+
+def valid_csrf(headers):
+    return (
+        isinstance(headers, dict)
+        and set(headers) == {CSRF_HEADER}
+        and isinstance(headers[CSRF_HEADER], str)
+        and re.fullmatch("[a-zA-Z0-9_-]{1,256}", headers[CSRF_HEADER]) is not None
+    )
+
+
+async def csrf_headers(session) -> dict[str, str]:
+    async with session.get("/api/csrf", allow_redirects=False) as response:
+        data = await response.json() if response.status == 200 else None
+        if not isinstance(data, dict) or data.get("headerName") != CSRF_HEADER:
+            raise PermissionError("CSRF 발급 응답 오류")
+        headers = {CSRF_HEADER: data.get("token")}
+        cookie = session.cookie_jar.filter_cookies(response.url).get(CSRF_COOKIE)
+        if not valid_csrf(headers) or cookie is None or cookie.value != headers[CSRF_HEADER]:
+            raise PermissionError("참여자 CSRF 쿠키와 응답이 일치하지 않습니다.")
+        return headers
+
+
+def validate_visit(data, event_id):
     if (
-        len(csrf) != 1
-        or not all(csrf.values())
-        or any(
-            not re.fullmatch(r"[A-Za-z0-9_-]+", name)
-            or name.lower()
-            in {"host", "cookie", "authorization", "content-length", "transfer-encoding"}
-            or re.search(r"[\r\n\0]", value)
-            for name, value in csrf.items()
-        )
+        not isinstance(data, dict)
+        or type(data.get("id")) is not int
+        or data["id"] != event_id
+        or data.get("status") != "LIVE"
+        or data.get("myRole") != "PARTICIPANT"
     ):
-        raise ValueError("입장용 CSRF 헤더가 필요합니다.")
-    async with session.post(
-        f"/api/events/{event_id}/join", headers=csrf, allow_redirects=False
-    ) as response:
-        if response.status != 200:
-            raise PermissionError("행사 입장 실패")
-        # ROOM-05 응답의 역할과 상태 확인 전에는 전송을 허용하지 않는다.
-        return await response.json()
+        raise PermissionError("진행 중인 같은 행사의 참여자임을 확인할 수 없습니다.")
+
+
+async def join(session, event_id: int, csrf: dict[str, str]) -> dict:
+    if type(event_id) is not int or event_id < 1 or not valid_csrf(csrf):
+        raise ValueError("입장할 행사 번호와 CSRF 헤더를 확인하세요.")
+    path = f"/api/events/{event_id}"
+    async with session.post(path + "/join", headers=csrf, allow_redirects=False) as response:
+        validate_visit(await response.json() if response.status == 200 else None, event_id)
+    async with session.get(path, allow_redirects=False) as response:
+        data = await response.json() if response.status == 200 else None
+        validate_visit(data, event_id)
+        return data
+
+
+async def enter(session, person: Participant, join_code: str, expected_id: int):
+    """리허설 대상 행사와 일치할 때에만 입장을 요청한다. 구독 승인은 별도다."""
+    await identify(session, person)
+    event_id = await live_event(session, join_code)
+    if type(expected_id) is not int or event_id != expected_id:
+        raise PermissionError("지정한 시연 행사와 조회 결과가 다릅니다.")
+    headers = await csrf_headers(session)
+    await join(session, event_id, headers)
+    return headers
