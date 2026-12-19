@@ -67,6 +67,8 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         self.sent = []
         self.commands = []
         self.role = "PARTICIPANT"
+        self.status = "LIVE"
+        self.member = True
         self.reply = "CONNECTED"
         self.closed = set()
         self.headers = {i: {"X-XSRF-TOKEN": f"test-only-{i}"} for i in self.paths}
@@ -74,6 +76,7 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
             tls, self.trust = await asyncio.to_thread(tls_contexts, directory)
         app = web.Application()
         app.router.add_get("/api/me", self.handle)
+        app.router.add_get("/api/me/questions", self.handle)
         app.router.add_get("/api/events/by-code/DEMO2026", self.handle)
         self.bad_csrf = False
         app.router.add_get("/api/csrf", self.handle)
@@ -93,6 +96,10 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         self.paths[user].append(request.path)
         if request.path == "/api/me":
             return web.json_response({"id": user})
+        if request.path == "/api/me/questions":
+            if not self.member or request.query.get("eventId") != "7":
+                raise web.HTTPForbidden()
+            return web.json_response([])
         if request.path == "/api/csrf":
             token = self.headers[user][service.CSRF_HEADER]
             response = web.json_response({"headerName": service.CSRF_HEADER, "token": token})
@@ -111,10 +118,10 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
                 raise web.HTTPForbidden()
         if request.path.endswith("/join") or request.path == "/api/events/7":
             return web.json_response(
-                {"id": 7, "title": "시연", "status": "LIVE", "myRole": self.role}
+                {"id": 7, "title": "시연", "status": self.status, "myRole": self.role}
             )
         if request.path != "/ws":
-            return web.json_response({"id": 7, "status": "LIVE"})
+            return web.json_response({"id": 7, "status": self.status})
         if self.redirect:
             raise web.HTTPFound("/api/me")
         if request.headers.get("Origin") != self.origin:
@@ -225,7 +232,7 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
                 await service.enter(session, person, "DEMO2026", 7)
             self.assertNotIn("/api/events/7/join", self.paths[1])
 
-    async def probe(self):
+    async def probe(self, mode="ws-check"):
         settings, scenario, labels = config.load(ROOT / "config.example.yaml")
         settings = replace(
             settings, participant_count=2, base_url=self.origin, connections_per_second=10
@@ -240,7 +247,7 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
             patch.object(session_check, "read_batch", return_value=(7, self.people, float("inf"))),
             redirect_stdout(io.StringIO()) as output,
         ):
-            result = await session_check.run(settings, scenario, labels, None, "ws-check")
+            result = await session_check.run(settings, scenario, labels, None, mode)
         self.assertNotIn("test-only", output.getvalue())
         return result, output.getvalue()
 
@@ -274,3 +281,34 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.probe())[0], 1)
         self.assertEqual(self.commands, ["CONNECT", "CONNECT"])
         self.assertEqual(self.paths[2], [])
+
+    async def test_scheduled_can_join_but_not_connect(self):
+        self.status = "SCHEDULED"
+        self.assertEqual((await self.probe("join"))[0], 0)
+        self.assertEqual((await self.probe())[0], 1)
+        self.assertIn("/api/events/7/join", self.paths[1])
+        self.assertNotIn("/ws", self.paths[1])
+
+    async def test_ended_existing_member_can_read_but_cannot_join_or_connect(self):
+        self.status = "ENDED"
+        self.assertIn("ENDED", (await self.probe("check"))[1])
+        self.assertEqual((await self.probe("join"))[0], 1)
+        self.assertEqual((await self.probe())[0], 1)
+        result, message = await self.probe("questions")
+        self.assertEqual(result, 1)
+        self.assertIn("미관측", message)
+        for paths in self.paths.values():
+            self.assertIn("/api/me/questions", paths)
+            self.assertNotIn("/api/events/7/join", paths)
+            self.assertNotIn("/api/csrf", paths)
+            self.assertNotIn("/ws", paths)
+        self.member = False
+        result, message = await self.probe("questions")
+        self.assertEqual(result, 1)
+        self.assertIn("중단", message)
+        self.assertNotIn("미관측", message)
+
+    async def test_unknown_event_state_stops_before_join(self):
+        self.status = "UNKNOWN"
+        self.assertEqual((await self.probe("join"))[0], 1)
+        self.assertNotIn("/api/csrf", self.paths[1])

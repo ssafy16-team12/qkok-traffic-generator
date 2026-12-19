@@ -86,7 +86,7 @@ async def identify(session, person: Participant):
             raise PermissionError("참여자 인증 실패")
 
 
-async def live_event(session, join_code: str) -> int:
+async def event_by_code(session, join_code: str) -> tuple[int, str]:
     if not re.fullmatch("[A-Za-z0-9]{1,20}", join_code):
         raise ValueError("참여 코드를 확인하세요.")
     path = f"/api/events/by-code/{join_code}"
@@ -96,12 +96,12 @@ async def live_event(session, join_code: str) -> int:
         data = await response.json()
         if (
             not isinstance(data, dict)
-            or data.get("status") != "LIVE"
+            or data.get("status") not in ("SCHEDULED", "LIVE", "ENDED")
             or type(data.get("id")) is not int
             or data["id"] < 1
         ):
-            raise ValueError("진행 중인 행사가 아닙니다.")
-        return data["id"]
+            raise ValueError("행사 번호와 상태를 확인하세요.")
+        return data["id"], data["status"]
 
 
 CSRF_HEADER = "X-XSRF-TOKEN"
@@ -129,39 +129,42 @@ async def csrf_headers(session) -> dict[str, str]:
         return headers
 
 
-def validate_visit(data, event_id):
+def validate_visit(data, event_id, *, allow_scheduled=False):
     if (
         not isinstance(data, dict)
         or type(data.get("id")) is not int
         or data["id"] != event_id
-        or data.get("status") != "LIVE"
+        or data.get("status") not in (("SCHEDULED", "LIVE") if allow_scheduled else ("LIVE",))
         or data.get("myRole") != "PARTICIPANT"
     ):
-        raise PermissionError("진행 중인 같은 행사의 참여자임을 확인할 수 없습니다.")
+        raise PermissionError("행사 상태와 참여자 역할을 확인할 수 없습니다.")
 
 
-async def join(session, event_id: int, csrf: dict[str, str]) -> dict:
+async def join(session, event_id: int, csrf: dict[str, str], *, allow_scheduled=False) -> dict:
     if type(event_id) is not int or event_id < 1 or not valid_csrf(csrf):
         raise ValueError("입장할 행사 번호와 CSRF 헤더를 확인하세요.")
     path = f"/api/events/{event_id}"
     async with session.post(path + "/join", headers=csrf, allow_redirects=False) as response:
-        validate_visit(await response.json() if response.status == 200 else None, event_id)
-    return await verify_visit(session, event_id)
+        data = await response.json() if response.status == 200 else None
+        validate_visit(data, event_id, allow_scheduled=allow_scheduled)
+    return await verify_visit(session, event_id, allow_scheduled=data["status"] == "SCHEDULED")
 
 
-async def verify_visit(session, event_id: int) -> dict:
+async def verify_visit(session, event_id: int, *, allow_scheduled=False) -> dict:
     async with session.get(f"/api/events/{event_id}", allow_redirects=False) as response:
         data = await response.json() if response.status == 200 else None
-        validate_visit(data, event_id)
+        validate_visit(data, event_id, allow_scheduled=allow_scheduled)
         return data
 
 
 async def enter(session, person: Participant, join_code: str, expected_id: int):
     """리허설 대상 행사와 일치할 때에만 입장을 요청한다. 구독 승인은 별도다."""
     await identify(session, person)
-    event_id = await live_event(session, join_code)
+    event_id, status = await event_by_code(session, join_code)
+    if status == "ENDED":
+        raise PermissionError("종료된 행사에는 입장할 수 없습니다.")
     if type(expected_id) is not int or event_id != expected_id:
         raise PermissionError("지정한 시연 행사와 조회 결과가 다릅니다.")
     headers = await csrf_headers(session)
-    await join(session, event_id, headers)
+    await join(session, event_id, headers, allow_scheduled=status == "SCHEDULED")
     return headers
