@@ -11,7 +11,7 @@ from aiohttp import ClientWebSocketResponse, WSMsgType
 from yarl import URL
 
 from .config import validate_text
-from .service import OriginGuard
+from .service import OriginGuard, valid_csrf
 
 
 @dataclass(frozen=True)
@@ -89,12 +89,20 @@ class Decoder:
         return frames
 
 
+class SessionExpired(ConnectionError):
+    """큐콕 WebSocket 종료 코드 4401. 재전송 없이 세션을 닫는다."""
+
+
 async def receive(ws: ClientWebSocketResponse):
     timeout = 10.0
     decoder = Decoder()
     while True:
         async with asyncio.timeout(timeout):
             message = await ws.receive()
+        if (message.type == WSMsgType.CLOSE and message.data == 4401) or getattr(
+            ws, "close_code", None
+        ) == 4401:
+            raise SessionExpired("로그인 만료로 연결이 종료됐습니다.")
         if message.type == WSMsgType.TEXT:
             chunk = message.data.encode()
         elif message.type == WSMsgType.BINARY:
@@ -127,14 +135,7 @@ async def heartbeat(ws, seconds):
 @asynccontextmanager
 async def subscribed(ws: ClientWebSocketResponse, host: str, event_id: int, csrf: dict[str, str]):
     """구독 요청까지만 수행한다. 승인 판정은 큐콕 계약 확정 후 호출자가 처리한다."""
-    if (
-        len(csrf) != 1
-        or not all(csrf.values())
-        or {key.lower() for key in csrf}
-        & {"host", "accept-version", "heart-beat", "login", "passcode", "authorization", "cookie"}
-        or type(event_id) is not int
-        or event_id < 1
-    ):
+    if not valid_csrf(csrf) or type(event_id) is not int or event_id < 1:
         raise ValueError("행사 번호와 CONNECT용 CSRF 헤더를 확인하세요.")
     connect = Frame(
         "CONNECT", {"host": host, "accept-version": "1.2", "heart-beat": "10000,10000", **csrf}
