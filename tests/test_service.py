@@ -8,9 +8,9 @@ from yarl import URL
 from qkok_traffic_generator.service import (
     Participant,
     check_participants,
+    event_by_code,
     identify,
     join,
-    live_event,
     session_for,
     validate_visit,
 )
@@ -65,7 +65,8 @@ class ParticipantTest(unittest.IsolatedAsyncioTestCase):
         app.router.add_route("*", "/{tail:.*}", handler)
         async with TestClient(TestServer(app)) as client:
             await identify(client, self.first)
-            event_id = await live_event(client, "DEMO2026")
+            event_id, status = await event_by_code(client, "DEMO2026")
+            self.assertEqual(status, "LIVE")
             with self.assertRaises(ValueError):
                 await join(client, event_id, {})
             await join(client, event_id, {"X-XSRF-TOKEN": "placeholder"})
@@ -80,8 +81,7 @@ class ParticipantTest(unittest.IsolatedAsyncioTestCase):
             )
             with self.assertRaises(PermissionError):
                 await identify(client, self.second)
-            with self.assertRaises(ValueError):
-                await live_event(client, "OLD")
+            self.assertEqual(await event_by_code(client, "OLD"), (7, "ENDED"))
 
     def test_visit_must_match(self):
         valid = {"id": 1, "myRole": "PARTICIPANT", "status": "LIVE"}

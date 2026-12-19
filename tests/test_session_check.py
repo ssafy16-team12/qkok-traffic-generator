@@ -51,7 +51,7 @@ class SessionCheckTest(unittest.IsolatedAsyncioTestCase):
     @patch.object(check, "session_for")
     @patch.object(check, "enter")
     @patch.object(check, "identify")
-    @patch.object(check, "live_event", return_value=23)
+    @patch.object(check, "event_by_code", return_value=(23, "LIVE"))
     @patch.object(check, "fetch_questions", return_value=[])
     async def test_read_and_write_are_separate(self, fetch, event, identify, enter, session):
         self.assertEqual(await self.execute("check"), 0)
