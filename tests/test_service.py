@@ -12,6 +12,7 @@ from qkok_traffic_generator.service import (
     join,
     live_event,
     session_for,
+    validate_visit,
 )
 
 
@@ -52,9 +53,11 @@ class ParticipantTest(unittest.IsolatedAsyncioTestCase):
             if request.path == "/api/me":
                 return web.json_response({"id": 1})
             if request.path.endswith("join"):
-                if request.headers.get("test-csrf") != "placeholder":
+                if request.headers.get("X-XSRF-TOKEN") != "placeholder":
                     raise web.HTTPForbidden()
-                return web.json_response({"id": 7})
+                return web.json_response({"id": 7, "myRole": "PARTICIPANT", "status": "LIVE"})
+            if request.path == "/api/events/7":
+                return web.json_response({"id": 7, "myRole": "PARTICIPANT", "status": "LIVE"})
             return web.json_response(
                 {"id": 7, "status": "LIVE" if request.path.endswith("DEMO2026") else "ENDED"}
             )
@@ -65,16 +68,31 @@ class ParticipantTest(unittest.IsolatedAsyncioTestCase):
             event_id = await live_event(client, "DEMO2026")
             with self.assertRaises(ValueError):
                 await join(client, event_id, {})
-            await join(client, event_id, {"test-csrf": "placeholder"})
+            await join(client, event_id, {"X-XSRF-TOKEN": "placeholder"})
             self.assertEqual(
                 calls,
                 [
                     ("GET", "/api/me"),
                     ("GET", "/api/events/by-code/DEMO2026"),
                     ("POST", "/api/events/7/join"),
+                    ("GET", "/api/events/7"),
                 ],
             )
             with self.assertRaises(PermissionError):
                 await identify(client, self.second)
             with self.assertRaises(ValueError):
                 await live_event(client, "OLD")
+
+    def test_visit_must_match(self):
+        valid = {"id": 1, "myRole": "PARTICIPANT", "status": "LIVE"}
+        for changed in (
+            {"id": True},
+            {"id": 2},
+            {"myRole": "HOST"},
+            {"status": "SCHEDULED"},
+            {"status": "ENDED"},
+        ):
+            with self.assertRaises(PermissionError):
+                validate_visit(valid | changed, 1)
+        with self.assertRaises(PermissionError):
+            validate_visit(None, 1)

@@ -66,7 +66,7 @@ qkok-show rehearse --auto --stage 3
 
 ## 규모를 낮추거나 높여서 리허설하기
 
-[큐콕 SPEC 4장](https://github.com/ssafy16-team12/qkok/blob/97293f2/docs/requirements/SPEC.md#4-비기능-요구사항과-규모)의 목표를 7단계로 나눴습니다. 처음에는 1단계, 방 하나로 시작합니다. 자동으로 단계를 올리지 않습니다.
+[큐콕 SPEC 4장](https://github.com/ssafy16-team12/qkok/blob/6a22152/docs/requirements/SPEC.md#4-비기능-요구사항과-규모)의 목표를 7단계로 나눴습니다. 처음에는 1단계, 방 하나로 시작합니다. 자동으로 단계를 올리지 않습니다.
 
 ```bash
 qkok-traffic stages --rooms 2
@@ -149,9 +149,10 @@ qkok-check -c presets/showcase.yaml
 
 ## 연동을 열기 전 확인 사항
 
-[서비스 SPEC](https://github.com/ssafy16-team12/qkok/blob/97293f2/docs/requirements/SPEC.md) 8~9장과 16~17장 기준입니다. 배포 커밋에서 다음 항목을 재검토하고 테스트를 통과한 뒤 실행 경로를 연결합니다.
+[서비스 SPEC](https://github.com/ssafy16-team12/qkok/blob/6a22152/docs/requirements/SPEC.md) 8~9장과 16~17장 기준입니다. 배포 커밋에서 다음 항목을 재검토하고 테스트를 통과한 뒤 실행 경로를 연결합니다.
 
-- B 담당과 일괄 발급 결과 전달, 사용자별 만료·신원, CSRF 발급과 REST·CONNECT 헤더, 행사 입장 응답의 상태·역할을 확인합니다.
+- REST 입장 모듈은 사용자마다 HTTPS 세션을 분리합니다. `/api/me`와 참여 코드의 행사 번호를 대조하고 `/api/csrf`의 토큰과 `__Host-qkok-csrf` 쿠키가 일치해야 `X-XSRF-TOKEN`으로 입장합니다. 입장·복원 응답 모두 같은 행사의 LIVE·PARTICIPANT여야 합니다. SCHEDULED는 이 경로에서 거절합니다.
+- WebSocket은 허용 Origin과 로그인 쿠키를 사용합니다. 4401 만료 시 세션을 종료합니다. SPEC 8.1은 CONNECT에 같은 CSRF 헤더를 명시하지만 8.3에서는 미정이며 Chat 인바운드에 해당 검증이 없습니다. 헤더를 준비해도 구독 승인으로 간주하지 않습니다. #68은 Redis 접수 서비스까지이며 SEND 핸들러·방 전파가 없어 실채팅은 차단합니다.
 - A 담당과 허용 Origin, 구독 승인과 기준 순번, 접수 이벤트와 방 배치 JSON, 도배 제한을 확인합니다. 중복 방지 확인 전 무응답은 미확인으로 남깁니다.
 - C·B 담당과 저장 완료 조건, 분류 작업과 질문별 조회 계약을 확인합니다. 채팅 본문은 `clientMsgId`와 `text`만 허용합니다. 검증용 기대 그룹은 전송하지 않습니다.
 - 시연 환경 주소, 행사와 허용 트래픽을 확인합니다. Redis·DB에 직접 채팅을 쓰거나 군집 결과를 편집하지 않습니다.
