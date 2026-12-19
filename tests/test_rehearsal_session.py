@@ -1,13 +1,14 @@
 """시연 도구의 로컬 연결 검증. REST는 실제 계약을, 방 전파는 로컬 에코를 사용한다."""
 
 import asyncio
+import io
 import json
 import shutil
 import ssl
 import subprocess
 import tempfile
 import unittest
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, redirect_stdout
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -18,7 +19,7 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from qkok_traffic_generator import chat, config, schedule, service, stomp
+from qkok_traffic_generator import chat, config, schedule, service, session_check, stomp
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,6 +65,9 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         self.ready = asyncio.Event()
         self.redirect = False
         self.sent = []
+        self.commands = []
+        self.role = "PARTICIPANT"
+        self.reply = "CONNECTED"
         self.closed = set()
         self.headers = {i: {"X-XSRF-TOKEN": f"test-only-{i}"} for i in self.paths}
         with tempfile.TemporaryDirectory() as directory:
@@ -107,7 +111,7 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
                 raise web.HTTPForbidden()
         if request.path.endswith("/join") or request.path == "/api/events/7":
             return web.json_response(
-                {"id": 7, "title": "시연", "status": "LIVE", "myRole": "PARTICIPANT"}
+                {"id": 7, "title": "시연", "status": "LIVE", "myRole": self.role}
             )
         if request.path != "/ws":
             return web.json_response({"id": 7, "status": "LIVE"})
@@ -121,11 +125,15 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         destinations = set()
         async for message in ws:
             for frame in decoder.feed(message.data.encode()):
+                self.commands.append(frame.command)
                 if frame.command == "CONNECT":
                     if frame.headers.get("X-XSRF-TOKEN") != self.headers[user]["X-XSRF-TOKEN"]:
                         await ws.close()
                         return ws
-                    await ws.send_str(stomp.Frame("CONNECTED", {"version": "1.2"}).encode())
+                    if self.reply == "expired":
+                        await ws.close(code=4401)
+                        return ws
+                    await ws.send_str(stomp.Frame(self.reply, {"version": "1.2"}).encode())
                 elif frame.command == "SUBSCRIBE":
                     destinations.add(frame.headers["destination"])
                     if destinations == {"/user/queue/events", "/topic/events/7"}:
@@ -216,3 +224,53 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(PermissionError):
                 await service.enter(session, person, "DEMO2026", 7)
             self.assertNotIn("/api/events/7/join", self.paths[1])
+
+    async def probe(self):
+        settings, scenario, labels = config.load(ROOT / "config.example.yaml")
+        settings = replace(
+            settings, participant_count=2, base_url=self.origin, connections_per_second=10
+        )
+        make_session = aiohttp.ClientSession
+
+        def trusted(**kwargs):
+            return make_session(connector=aiohttp.TCPConnector(ssl=self.trust), **kwargs)
+
+        with (
+            patch.object(aiohttp, "ClientSession", trusted),
+            patch.object(session_check, "read_batch", return_value=(7, self.people, float("inf"))),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            result = await session_check.run(settings, scenario, labels, None, "ws-check")
+        self.assertNotIn("test-only", output.getvalue())
+        return result, output.getvalue()
+
+    async def test_probe_connects_without_join_subscribe_or_send(self):
+        result, message = await self.probe()
+        self.assertEqual(result, 0)
+        self.assertIn("구독 승인·접수·전파·AI 미검증", message)
+        self.assertEqual(self.commands, ["CONNECT", "DISCONNECT"] * 2)
+        self.assertEqual(self.closed, {1, 2})
+        for paths in self.paths.values():
+            self.assertEqual(
+                paths,
+                ["/api/me", "/api/events/by-code/DEMO2026", "/api/events/7", "/api/csrf", "/ws"],
+            )
+
+    async def test_probe_rejects_wrong_role_and_bad_csrf_before_socket(self):
+        self.role = "HOST"
+        self.assertEqual((await self.probe())[0], 1)
+        self.role = "PARTICIPANT"
+        self.bad_csrf = True
+        self.assertEqual((await self.probe())[0], 1)
+        self.assertNotIn("/ws", self.paths[1])
+        self.assertEqual(self.paths[2], [])
+
+    async def test_probe_stops_on_expiry_or_error(self):
+        self.reply = "expired"
+        result, message = await self.probe()
+        self.assertEqual(result, 1)
+        self.assertIn("4401", message)
+        self.reply = "ERROR"
+        self.assertEqual((await self.probe())[0], 1)
+        self.assertEqual(self.commands, ["CONNECT", "CONNECT"])
+        self.assertEqual(self.paths[2], [])
