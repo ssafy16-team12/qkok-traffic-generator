@@ -7,6 +7,7 @@ from pathlib import Path
 import yaml
 
 from .config import load, read_yaml
+from .observations import observe
 from .schedule import Chat, plan
 
 
@@ -69,6 +70,7 @@ def main() -> int:
     parser.add_argument("-c", "--config", type=Path, default=Path("config.example.yaml"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--observed", type=Path, help="실제 관측을 별도로 기록한 로컬 YAML")
+    mode.add_argument("--responses", type=Path, help="참여자 순번별 내 질문 응답 YAML")
     mode.add_argument(
         "--template", action="store_true", help="빈 관측 양식을 표준 출력으로 내보내기"
     )
@@ -88,6 +90,9 @@ def main() -> int:
             )
             return 0
         summarize(items, expected)
+        if args.responses:
+            actual = observe(list(plan(settings, scenario)), read_yaml(args.responses))
+            return 0 if compare(expected, actual) else 1
         if args.observed is None:
             print("관측 기록 없음 | AI 군집 미검증")
             return 0

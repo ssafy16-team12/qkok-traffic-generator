@@ -132,7 +132,8 @@ def add_mode(parser):
 def main() -> int:
     parser = argparse.ArgumentParser(description="큐콕 시연 서버 준비", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("doctor", allow_abbrev=False, help="시연 DB와 등록 상태 점검")
+    doctor = commands.add_parser("doctor", allow_abbrev=False, help="시연 DB와 등록 상태 점검")
+    doctor.add_argument("--take", help="기존 회차의 임베딩 프로필도 확인")
     users = commands.add_parser("users", allow_abbrev=False, help="시연 사용자 확보")
     users.add_argument("--count", type=count_arg, required=True)
     add_mode(users)
@@ -150,8 +151,13 @@ def main() -> int:
     try:
         with database(apply) as db:
             if args.command == "doctor":
+                from .readiness import check_profile, check_schema
+
+                check_schema(db)
+                if args.take is not None:
+                    check_profile(db, args.take)
                 count = inspect_users(db)
-                message = f"시연 DB·사용자 구조 확인 | 등록 {count}명 | 인증·입장·AI 미검증"
+                message = f"시연 DB·사용자·분류 구조 확인 | 등록 {count}명 | 인증·입장·AI 미검증"
             elif args.command in ("demo", "prizes"):
                 from .takes import prepare_room, read_take
 

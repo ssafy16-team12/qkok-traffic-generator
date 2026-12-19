@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .config import read_yaml
 from .coupons import STYLES
+from .readiness import PROFILE, check_profile, check_schema
 from .seed import SetupError, ensure_users
 
 
@@ -80,10 +81,13 @@ def lookup(db, name, cfg):
     ).fetchone()
     if take and (take[1] != digest(cfg) or take[3:] != (host, cfg["title"], host)):
         raise SetupError("동일 회차의 설정 또는 기존 행사 정보가 다릅니다. 새 이름을 사용하세요.")
+    if take:
+        check_profile(db, name)
     return take
 
 
 def prepare_room(db, name, cfg, apply):
+    check_schema(db)
     take = lookup(db, name, cfg)
     current, missing = ensure_users(db, cfg["participants"], apply)
     summary = f"사용자 기존 {current}명·추가 {missing}명"
@@ -95,10 +99,12 @@ def prepare_room(db, name, cfg, apply):
         code = "".join(secrets.choice("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(8))
         row = db.execute(
             """INSERT INTO public.chat_rooms(host_id,title,join_code,status)
-            VALUES (%s,%s,%s,'SCHEDULED') ON CONFLICT(join_code) DO NOTHING RETURNING id""",
+            VALUES (%s,%s,%s,'SCHEDULED') ON CONFLICT(join_code) DO NOTHING RETURNING id,embedding_profile""",
             (cfg["host_id"], cfg["title"], code),
         ).fetchone()
         if row:
+            if row[1] != PROFILE:
+                raise SetupError("새 행사의 기본 임베딩 프로필을 확인하세요.")
             break
     else:
         raise SetupError("행사 참여 코드 충돌로 중단했습니다.")
