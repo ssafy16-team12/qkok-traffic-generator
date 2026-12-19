@@ -36,3 +36,7 @@ scale.local.yaml
 # 로컬 테스트 쿠폰
 demo-output/
 demo.local.yaml
+
+# 시연 서버 발급 설정과 로그인 쿠키
+.qkok-demo-issuer/
+.qkok-demo-cookies.tsv
