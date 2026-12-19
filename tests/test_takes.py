@@ -59,11 +59,12 @@ class TakeTest(unittest.TestCase):
 
     @patch.object(takes, "ensure_users", return_value=(0, 100))
     @patch.object(takes, "lookup", return_value=None)
-    def test_room_dry_run_then_apply(self, lookup, users):
+    @patch.object(takes, "check_schema")
+    def test_room_dry_run_then_apply(self, schema, lookup, users):
         db = MagicMock()
         takes.prepare_room(db, "day-1", self.cfg, False)
         db.execute.assert_not_called()
-        db.execute.return_value.fetchone.side_effect = [None, (9,)]
+        db.execute.return_value.fetchone.side_effect = [None, (9, takes.PROFILE)]
         message = takes.prepare_room(db, "day-1", self.cfg, True)
         self.assertEqual(db.execute.call_count, 4)
         code = db.execute.call_args_list[1].args[1][2]
