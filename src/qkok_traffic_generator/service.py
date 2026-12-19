@@ -146,7 +146,11 @@ async def join(session, event_id: int, csrf: dict[str, str]) -> dict:
     path = f"/api/events/{event_id}"
     async with session.post(path + "/join", headers=csrf, allow_redirects=False) as response:
         validate_visit(await response.json() if response.status == 200 else None, event_id)
-    async with session.get(path, allow_redirects=False) as response:
+    return await verify_visit(session, event_id)
+
+
+async def verify_visit(session, event_id: int) -> dict:
+    async with session.get(f"/api/events/{event_id}", allow_redirects=False) as response:
         data = await response.json() if response.status == 200 else None
         validate_visit(data, event_id)
         return data
