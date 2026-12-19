@@ -12,7 +12,7 @@ async def fetch_questions(session, event_id: int) -> list:
     ) as response:
         rows = await response.json() if response.status == 200 else None
         if not isinstance(rows, list):
-            raise ValueError("내 질문 조회 실패")
+            raise ValueError("내 질문 조회 실패")  # noqa: TRY004
         return rows
 
 
