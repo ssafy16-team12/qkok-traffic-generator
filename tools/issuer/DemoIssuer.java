@@ -123,10 +123,12 @@ public final class DemoIssuer {
             qkok.auth.jwt.max-lifetime=15m
             """.formatted(instance, ROOT.resolve("public.json").toUri()));
         save("api-sign.properties", """
+            qkok.auth.google.enabled=true
+            qkok.auth.google.callback-uri=%s/login/oauth2/code/google
             qkok.auth.jwt.issuance.private-key=%s
             qkok.auth.jwt.issuance.key-id=%s
             qkok.auth.jwt.issuance.lifetime=15m
-            """.formatted(ROOT.resolve("private.pem").toUri(), kid));
+            """.formatted(server, ROOT.resolve("private.pem").toUri(), kid));
         save("binding", instance + "\n" + server + "\n" + kid + "\n");
     }
 
