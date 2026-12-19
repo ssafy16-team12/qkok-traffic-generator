@@ -185,6 +185,8 @@ python -m unittest discover -s tests -v
 
 ### 관측 기록 비교
 
+새 행사 한 회차에서만 `qkok-check -c presets/qa.yaml --responses observed-responses.yaml`로 내 질문을 대조할 수 있습니다. YAML의 정수 키는 계획의 참여자 순번(1부터), 값은 해당 사용자의 `GET /api/me/questions?eventId=행사번호` JSON 배열입니다. 다른 회차 응답이나 인증 헤더를 넣지 마세요. 응답에 clientMsgId가 없어 같은 사람이 보낸 원문이 계획과 응답에서 각각 한 번만 나올 때 연결합니다. 누락·중복과 그룹 정보가 모두 null인 경우는 미관측입니다. 이 응답만으로 처리 대기와 실패는 구별할 수 없습니다.
+
 새 회차마다 빈 양식을 한 번 생성합니다. 기존 파일을 덮어쓰지 않도록 매번 새 이름을 사용하세요.
 
 ```bash
