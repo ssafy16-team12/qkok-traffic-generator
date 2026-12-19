@@ -13,7 +13,17 @@ import aiohttp
 from .config import load
 from .observations import fetch_questions, observe
 from .schedule import plan
-from .service import Participant, check_participants, enter, identify, live_event, session_for
+from .service import (
+    Participant,
+    check_participants,
+    csrf_headers,
+    enter,
+    identify,
+    live_event,
+    session_for,
+    verify_visit,
+)
+from .stomp import SessionExpired, check_connection
 from .verification import compare
 
 
@@ -72,17 +82,26 @@ async def run(settings, scenario, labels, path, mode):
                     await identify(session, person)
                     if await live_event(session, settings.join_code) != event:
                         raise PermissionError("행사 번호 불일치")
-                    if mode == "questions":
+                    if mode == "ws-check":
+                        await verify_visit(session, event)
+                        headers = await csrf_headers(session)
+                        await check_connection(session, settings.base_url, headers)
+                    elif mode == "questions":
                         responses[ordinal] = await fetch_questions(session, event)
             completed += 1
             if completed % 50 == 0:
                 print(f"확인 중 | {completed}/{len(people)}명", flush=True)
         print(f"{mode} | 확인 {completed}명 | 채팅 전송 0건")
+        if mode == "ws-check":
+            print("STOMP 1.2 연결 확인 | 구독 승인·접수·전파·AI 미검증")
         if mode == "questions":
             items = list(plan(settings, scenario))
             expected = {i.question_id: labels[i.question_id] for i in items if i.question_id}
             return 0 if compare(expected, observe(items, responses)) else 1
         return 0
+    except SessionExpired:
+        print(f"WebSocket 로그인 만료(4401) | 확인 {completed}명 | 중단")
+        return 1
     except (aiohttp.ClientError, OSError, ValueError, RecursionError, OverflowError):
         # 응답 원문과 예외에는 인증 정보가 들어갈 수 있다. 입장 요청은 재시도하지 않는다.
         print(f"{mode} 중단 | 확인 {completed}명 | 인증·행사 상태·응답을 확인하세요.")
@@ -95,10 +114,25 @@ def main():
     )
     parser.add_argument("-c", "--config", type=Path, required=True)
     options = parser.add_mutually_exclusive_group()
-    options.add_argument("--join", action="store_true", help="실제 행사 입장 요청")
-    options.add_argument("--questions", action="store_true", help="입장한 사용자의 내 질문 대조")
+    options.add_argument(
+        "--ws-check",
+        action="store_const",
+        dest="mode",
+        const="ws-check",
+        help="입장 후 STOMP 연결만 확인",
+    )
+    options.add_argument(
+        "--join", action="store_const", dest="mode", const="join", help="실제 행사 입장 요청"
+    )
+    options.add_argument(
+        "--questions",
+        action="store_const",
+        dest="mode",
+        const="questions",
+        help="입장한 사용자의 내 질문 대조",
+    )
     args = parser.parse_args()
-    mode = "join" if args.join else "questions" if args.questions else "check"
+    mode = args.mode or "check"
     try:
         settings, scenario, labels = load(args.config)
         return asyncio.run(

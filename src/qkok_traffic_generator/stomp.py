@@ -132,21 +132,28 @@ async def heartbeat(ws, seconds):
         await ws.send_str("\n")
 
 
-@asynccontextmanager
-async def subscribed(ws: ClientWebSocketResponse, host: str, event_id: int, csrf: dict[str, str]):
-    """구독 요청까지만 수행한다. 승인 판정은 큐콕 계약 확정 후 호출자가 처리한다."""
-    if not valid_csrf(csrf) or type(event_id) is not int or event_id < 1:
-        raise ValueError("행사 번호와 CONNECT용 CSRF 헤더를 확인하세요.")
-    connect = Frame(
+async def connect(ws, host, csrf):
+    if not valid_csrf(csrf):
+        raise ValueError("CONNECT용 CSRF 헤더를 확인하세요.")
+    request = Frame(
         "CONNECT", {"host": host, "accept-version": "1.2", "heart-beat": "10000,10000", **csrf}
     )
-    await ws.send_str(connect.encode())
+    await ws.send_str(request.encode())
     stream = receive(ws)
     async with asyncio.timeout(10):
         reply = await anext(stream)
     if reply.command != "CONNECTED" or reply.headers.get("version") != "1.2":
         raise ConnectionError("STOMP 연결 실패")
     _, want_ms = heartbeat_settings(reply)
+    return stream, want_ms
+
+
+@asynccontextmanager
+async def subscribed(ws: ClientWebSocketResponse, host: str, event_id: int, csrf: dict[str, str]):
+    """구독 요청까지만 수행한다. 승인 판정은 큐콕 계약 확정 후 호출자가 처리한다."""
+    if type(event_id) is not int or event_id < 1:
+        raise ValueError("행사 번호를 확인하세요.")
+    stream, want_ms = await connect(ws, host, csrf)
     destinations = {"ack": "/user/queue/events", "room": f"/topic/events/{event_id}"}
     async with asyncio.TaskGroup() as group:
         pulse = None
@@ -170,8 +177,7 @@ async def subscribed(ws: ClientWebSocketResponse, host: str, event_id: int, csrf
 
 
 @asynccontextmanager
-async def channel(session, base_url: str, event_id: int, csrf: dict[str, str]):
-    """참여자 전용 세션을 소유한 호출자가 행사 입장 후 연다."""
+async def open_socket(session, base_url: str):
     origin = URL(base_url)
     if origin.scheme != "https" or not origin.host or origin != origin.origin():
         raise ValueError("HTTPS 출처가 필요합니다.")
@@ -179,13 +185,30 @@ async def channel(session, base_url: str, event_id: int, csrf: dict[str, str]):
         isinstance(trace, OriginGuard) and trace.origin == origin for trace in session.trace_configs
     ):
         raise PermissionError("같은 출처에 고정된 참여자 세션이 필요합니다.")
+    async with session.ws_connect(
+        origin.with_scheme("wss") / "ws", protocols=("v12.stomp",), origin=str(origin.origin())
+    ) as socket:
+        if socket.protocol != "v12.stomp":
+            raise ConnectionError("STOMP 1.2 하위 프로토콜 협상 실패")
+        yield socket, origin.host_port_subcomponent
+
+
+async def check_connection(session, base_url, csrf):
+    """CONNECT 응답만 확인한다. 구독이나 메시지 전송은 요청하지 않는다."""
+    async with asyncio.timeout(15), open_socket(session, base_url) as (socket, host):
+        stream, _ = await connect(socket, host, csrf)
+        try:
+            await socket.send_str(Frame("DISCONNECT").encode())
+        finally:
+            await stream.aclose()
+
+
+@asynccontextmanager
+async def channel(session, base_url: str, event_id: int, csrf: dict[str, str]):
+    """참여자 전용 세션을 소유한 호출자가 행사 입장 후 연다."""
     async with (
-        session.ws_connect(
-            origin.with_scheme("wss") / "ws",
-            protocols=("v12.stomp",),
-            origin=str(origin.origin()),
-        ) as socket,
-        subscribed(socket, origin.host_port_subcomponent, event_id, csrf) as stream,
+        open_socket(session, base_url) as (socket, host),
+        subscribed(socket, host, event_id, csrf) as stream,
     ):
         yield socket, stream
 
