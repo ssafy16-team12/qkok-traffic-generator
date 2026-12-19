@@ -18,8 +18,8 @@ from .service import (
     check_participants,
     csrf_headers,
     enter,
+    event_by_code,
     identify,
-    live_event,
     session_for,
     verify_visit,
 )
@@ -66,6 +66,7 @@ async def run(settings, scenario, labels, path, mode):
         print("로그인 파일의 소유자·권한·출처·인원·만료 시간과 연결 속도를 확인하세요.")
         return 2
     responses = {}
+    statuses = set()
     interval = 1 / settings.connections_per_second
     next_start = time.monotonic()
     completed = 0
@@ -80,9 +81,13 @@ async def run(settings, scenario, labels, path, mode):
                     await enter(session, person, settings.join_code, event)
                 else:
                     await identify(session, person)
-                    if await live_event(session, settings.join_code) != event:
+                    found, status = await event_by_code(session, settings.join_code)
+                    if found != event:
                         raise PermissionError("행사 번호 불일치")
+                    statuses.add(status)
                     if mode == "ws-check":
+                        if status != "LIVE":
+                            raise PermissionError("진행 중인 행사에서만 연결할 수 있습니다.")
                         await verify_visit(session, event)
                         headers = await csrf_headers(session)
                         await check_connection(session, settings.base_url, headers)
@@ -91,6 +96,8 @@ async def run(settings, scenario, labels, path, mode):
             completed += 1
             if completed % 50 == 0:
                 print(f"확인 중 | {completed}/{len(people)}명", flush=True)
+        if mode == "check":
+            print("조회한 행사 상태 | " + ", ".join(sorted(statuses)))
         print(f"{mode} | 확인 {completed}명 | 채팅 전송 0건")
         if mode == "ws-check":
             print("STOMP 1.2 연결 확인 | 구독 승인·접수·전파·AI 미검증")
