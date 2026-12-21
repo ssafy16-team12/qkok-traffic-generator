@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 혼합 촬영 | `qkok-film` | 로컬 실접속, 장면별 조작, 외부 계정 구분, 실제 API 관측 |
 | 단일 채팅 시간표 | `qkok-traffic live` | 실제 입장과 채팅, 고정 시간표 |
+| 두 컴퓨터 부하 시험 | [LAN 설치부터 종료까지](#두-컴퓨터에서-lan-부하-시험하기) | A에 큐콕 서버, B에 Python 또는 Go 생성기 |
 | 엄격한 성능 시험 | `qkok-load` 또는 [`qkok-load --engine go`](docs/load/go.md) | GMS를 끈 별도 환경, 다른 사용자 없는 방 |
 | 오프라인 연습 | `qkok-show` | 계획과 진행자 대기, 전송 없음 |
 
@@ -172,6 +173,203 @@ qkok-load -c config.local.yaml --profile first-come --stage 1 --to-stage 2 --rep
 - 발화 후 3초간 더 수신하고 연결을 정리합니다. 발화 미달, 거절·미확인, 수신 누락·중복·역순, 접수와 대조할 수 없는 순번, 세션 오류, 자원 제한 중 하나라도 생기면 다음 단계로 넘어가지 않습니다. 시간 초과는 보고서의 `timeout`과 당시 진행 단계(`phase`)를 함께 확인하세요. 실패 시 종료 코드 1, Ctrl+C는 130입니다.
 - 새 JSONL 파일(권한 0600)에 단계마다 한 줄씩 기록합니다. `sent`는 발화 시도, `accepted`는 개인 접수, `received`는 대조한 고유 수신 합계입니다. `missing`은 접수 건수 × 승인 인원에서 수신 합계를 뺀 값입니다. DB 저장은 별도로 확인하세요.
 - `entry_ms`는 개인 입장 시작부터 구독 승인, `ack_ms`·`first_ms`·`all_ms`는 발화 시도부터 개인 접수·첫 수신·전원 수신까지입니다. 관측된 표본 수와 p50·p95·p99·최댓값을 함께 보세요. `send_lag_ms`와 `loop_lag_ms`는 예정 시각 대비 발화 지연과 생성기 이벤트 루프 지연입니다. CPU는 단계 평균 코어 수, RSS는 표본 최댓값, 루프백 송신량은 같은 네트워크 공간 전체입니다. 장비를 공유하면 생성기 병목도 함께 측정됩니다.
+
+## 두 컴퓨터에서 LAN 부하 시험하기
+
+**A가 큐콕 서버, B가 가상 참여자 전원**입니다. 각 PC에서 생성기를 절반씩 실행하면 중복 로그인과 잘못된 수신 집계가 생깁니다. 이 절차에서는 B에서만 한 번 실행합니다. 기존 한 대 실행은 위의 `qkok-load` 명령 그대로이며 기본값은 `--mode local`입니다. LAN 옵션은 `qkok-load`의 Python·Go 엔진에만 적용됩니다. 촬영 명령과 오프라인 연습에는 영향이 없습니다.
+
+| 구분 | A · 예시 192.168.50.10 | B · 예시 192.168.50.11 |
+| --- | --- | --- |
+| 준비 | Linux, Bash, Python 3.12, Docker Compose v2, JDK 21, OpenSSL 3, Nginx 1.26, curl | Linux, Bash, Python 3.12, OpenSSL, curl, Go 엔진은 Go 1.25 이상과 C 컴파일러 |
+| 실행 | PostgreSQL·Redis, API·Chat·Persister·Classifier, Nginx, `qkok-lan monitor` | `qkok-load --mode lan` |
+| 보관 | DB 비밀번호, JWT 서명 키, TLS 개인키는 A에만 유지 | 공개 인증서 한 장과 15분짜리 로그인 파일만 전달받음 |
+
+**사전 점검** — 허가한 별도 유선 사설망에서 두 PC의 `ip -br -4 addr`, `ip route get 상대방IP`, 시계 동기화(`timedatectl`), 링크 속도와 `ulimit -Sn`을 확인합니다. 예시 IP는 실제 고정 사설 IPv4로 바꿉니다. A의 방화벽은 B에서 오는 TCP 58443만 시험용으로 열고, DB·Redis·Java 포트는 루프백에 둡니다. 공유기 포트 포워딩, 공용망, 운영 계정과 운영 키는 사용하지 마세요. 프록시의 IP 제한은 방화벽과 함께 사용합니다.
+
+### 1. 양쪽 설치와 A의 격리 DB
+
+각 PC에서 전용 일반 사용자로 제너레이터 루트에서 실행합니다. 홈은 Git 밖에 두고 A의 경로는 영문·숫자·점·밑줄·하이픈을 사용합니다. 새 터미널마다 변수와 가상환경을 다시 설정하세요.
+
+```bash
+umask 077
+export TG="$PWD" SERVER_IP=192.168.50.10 CLIENT_IP=192.168.50.11
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+qkok-lan --help
+qkok-load --help
+```
+
+A에는 [큐콕 develop 06d5473](https://github.com/ssafy16-team12/qkok/tree/06d5473072caa12158b604c8d126b778850d20a6)과 동일한 소스나 빌드용 복사본을 이웃 폴더에 둡니다. 기존 촬영·로컬 서버와 다른 전용 계정 및 새 `qkok-demo-load` 프로젝트를 사용하세요. 같은 이름의 기존 프로젝트나 볼륨이 있으면 소유권과 용도를 먼저 확인하세요. 아래 [큐콕 load 절차](https://github.com/ssafy16-team12/qkok/blob/06d5473/infra/demo/README.md)는 인프라와 마이그레이션까지만 사용합니다. 이 버전의 `load check/run`은 localhost로 고정되어 있어 3단계에서 제너레이터의 실행 스크립트를 씁니다.
+
+```bash
+export QKOK="$(cd ../qkok && pwd)" DEMO="$HOME/.qkok-demo/load"
+export QKOK_BOOT_JAR="$QKOK/backend/build/libs/platform.jar"
+export PG_CONTAINER=qkok-demo-load-postgres-1 TAKE=lan-01 N=100
+export LAN_DIR="$HOME/qkok-lan-01"
+(cd "$QKOK/backend" && bash gradlew bootJar)
+python "$QKOK/infra/demo/demo.py" load init   # 새 환경에서 한 번만
+python "$QKOK/infra/demo/demo.py" load up
+```
+
+A에서 **새 DB에 최초 한 번만** 아래를 실행합니다. 기존 localhost용 발급기·쿠키를 재사용하거나 수정하지 않습니다. `settings.env`와 발급기 폴더를 보존하고 셸 추적과 화면 녹화를 끄세요.
+
+```bash
+docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U platform -d qkok_demo < tools/bootstrap.sql
+docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U platform -d qkok_demo < tools/takes.sql
+docker exec -it "$PG_CONTAINER" psql -X -U platform -d qkok_demo -c '\password qkok_seed'
+read -rsp 'qkok_seed 비밀번호 ' QKOK_DEMO_PGPASSWORD; echo
+export QKOK_DEMO_PGPASSWORD QKOK_DEMO_PGPORT=5432
+qkok-seed doctor
+JDK_JAVA_OPTIONS="-Duser.home=$DEMO" bash tools/issuer/run.sh init https://qkok-load.test:58443
+docker exec -i "$PG_CONTAINER" psql -X -U platform -d qkok_demo -c \
+  "INSERT INTO users(provider,provider_subject,nickname) VALUES ('google','load-local-host','부하 시험') RETURNING id;"
+```
+
+### 2. A에서 시험 회차와 로그인 대상 준비
+
+위에서 나온 호스트 ID로 `demo.local.yaml`을 작성합니다. 첫 실행은 100명입니다. 이후 더 높은 단계에는 새 회차 이름과 해당 단계 이상 인원을 사용하고 `N`, `participants`, B의 `participant_count`를 같게 맞춥니다. 재접속한 터미널에서는 앞의 `read`와 `export`로 시드 암호를 다시 입력합니다.
+
+```yaml
+title: LAN 채팅 검증
+host_id: 1
+participants: 100
+giveaways: []
+```
+
+```bash
+qkok-seed demo --take "$TAKE" --dry-run
+qkok-seed demo --take "$TAKE" --apply
+qkok-seed doctor --take "$TAKE"
+docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -v take="$TAKE" -U platform -d qkok_demo <<'SQL'
+UPDATE chat_rooms r SET status='LIVE', started_at=clock_timestamp()
+FROM qkok_rehearsal.takes t JOIN users u ON u.provider_subject='load-local-host'
+WHERE r.id=t.room_id AND t.name=:'take' AND r.host_id=u.id AND r.status='SCHEDULED';
+SELECT r.id,r.status,r.join_code FROM chat_rooms r JOIN qkok_rehearsal.takes t
+ON t.room_id=r.id WHERE t.name=:'take';
+SQL
+unset QKOK_DEMO_PGPASSWORD
+```
+
+큐콕이 명시한 부하 전용 초기 데이터 절차입니다. 출력된 행사 번호와 LIVE 상태를 확인하고 참여 코드는 B 담당자에게만 안전하게 전달합니다. 호스트 로그인과 행사 시작 API는 검증 범위에서 빠집니다. 참여자 인증·입장과 채팅·저장은 실제 서비스 경로를 거칩니다.
+
+### 3. A에서 백엔드와 단일 IP 전용 프록시 시작
+
+A의 제너레이터 루트에서 `QKOK_BOOT_JAR`를 설정한 터미널 네 개로 각각 한 줄씩 실행합니다. 4개 역할의 PID를 기록하고 모두 `Started PlatformApplication`이 나올 때까지 기다립니다. [실행 스크립트](tools/lan-role.sh)는 전용 DB 표식과 발급 출처를 대조하고, 큐콕의 load 설정처럼 외부 모델·푸시·쿠폰 저장을 끕니다. Google 로그인 설정에는 부하 전용 더미 값을 사용하고 기존 인증·CSRF 검사를 유지합니다. Chat의 연결 설정은 13,000, 최대 힙은 3 GiB입니다. 실제 수용량은 별도 측정합니다.
+
+```bash
+bash tools/lan-role.sh api
+bash tools/lan-role.sh chat
+bash tools/lan-role.sh persister
+bash tools/lan-role.sh classifier
+```
+
+A에서 별도 터미널로 아래를 실행합니다. 첫 두 응답은 각각 401, 503이어야 합니다. `prepare`는 Git 밖의 새 디렉터리(700)에 7일짜리 TLS 인증서, 개인키(600), Nginx 설정을 만듭니다. 재시작할 때는 기존 디렉터리에서 Nginx만 다시 시작합니다. IP 변경·만료 시 새 경로로 다시 준비하고 공개 인증서도 다시 전달합니다.
+
+```bash
+curl --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:58441/api/me
+curl --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:58441/api/push/vapid-public-key
+qkok-lan prepare --server-ip "$SERVER_IP" --client-ip "$CLIENT_IP" --out "$LAN_DIR"
+openssl x509 -in "$LAN_DIR/qkok-load.crt" -noout -fingerprint -sha256
+nginx -t -p "$LAN_DIR/" -c nginx.conf -e /dev/null
+nginx -p "$LAN_DIR/" -c nginx.conf -e /dev/null
+```
+
+프록시는 A의 지정 IP에서 58443만 수신합니다. B에서 보낸 본인 확인·CSRF·행사 조회·입장 및 `/ws` 요청만 허용합니다. [프록시 설정](src/qkok_traffic_generator/nginx-lan.conf)은 접근 로그와 재시도를 끄고 워커 4개를 사용합니다. 양방향 소켓을 감안해 [파일 한도](docs/load/reproduce.md)를 확인하세요. 1만 명을 시도하려면 프록시 전체는 2만 소켓 이상, Chat과 생성기는 각각 1만 소켓 이상과 추가 여유가 필요합니다.
+
+### 4. B에서 연결 확인 후 A에서 단기 로그인 발급
+
+B에서 [Go 설치와 빌드](docs/load/go.md)를 마칩니다. Python만 쓸 때는 빌드를 건너뜁니다. 제너레이터 루트의 `config.example.yaml`을 `config.local.yaml`로 복사하고 다음 세 항목만 수정합니다. 참여 코드는 2단계 결과로 교체하세요. `base_url`에는 아래 고정 이름을 유지합니다. IP는 실행 명령에 따로 지정하므로 DNS나 hosts 파일을 수정할 필요가 없습니다.
+
+```yaml
+base_url: https://qkok-load.test:58443
+join_code: "DEMO2026"
+participant_count: 100
+```
+
+A에서 B로 **`$LAN_DIR/qkok-load.crt`만 먼저** 전달합니다. 다음은 B의 SSH 서버를 이미 안전하게 사용할 수 있고 수신 계정이 `loaduser`일 때의 예시입니다. 상대 호스트 키를 확인하고 새 전용 계정에 기존 파일이 없는지 확인하세요. SSH를 쓸 수 없으면 암호화한 이동식 저장소로 같은 두 파일만 옮깁니다.
+
+```bash
+# A
+scp "$LAN_DIR/qkok-load.crt" "loaduser@$CLIENT_IP:qkok-load.crt"
+```
+
+```bash
+# B — A와 지문이 같은지 확인하고 401을 기대합니다.
+unset QKOK_BASE_URL
+openssl x509 -in "$HOME/qkok-load.crt" -noout -fingerprint -sha256
+curl --noproxy '*' --resolve "qkok-load.test:58443:$SERVER_IP" \
+  --cacert "$HOME/qkok-load.crt" -sS -o /dev/null -w '%{http_code}\n' \
+  https://qkok-load.test:58443/api/me
+```
+
+**실행 직전에만** A에서 아래를 실행합니다. 발급기는 기존 파일을 덮어쓰지 않습니다. 실행 중인 회차가 끝나면 두 PC에서 그 회차의 TSV만 삭제하고 다음 발급을 진행합니다. B에서는 로그인 파일을 열거나 내용을 로그에 남기지 않습니다.
+
+```bash
+# A
+read -rsp 'qkok_seed 비밀번호 ' QKOK_DEMO_PGPASSWORD; echo
+export QKOK_DEMO_PGPASSWORD QKOK_DEMO_PGPORT=5432
+JDK_JAVA_OPTIONS="-Duser.home=$DEMO" bash tools/issuer/run.sh issue "$TAKE" "$N"
+unset QKOK_DEMO_PGPASSWORD
+scp -p "$DEMO/.qkok-demo-cookies.tsv" "loaduser@$CLIENT_IP:.qkok-demo-cookies.tsv"
+```
+
+```bash
+# B
+chmod 600 "$HOME/.qkok-demo-cookies.tsv"
+stat -c '%U %a' "$HOME/.qkok-demo-cookies.tsv"
+```
+
+### 5. A에서 기록 시작 후 B에서 한 단계씩 실행
+
+A에서 `ip route get "$CLIENT_IP"`의 dev 뒤 장치명과 3단계의 실제 Java PID로 바꿉니다. Chat PID는 필수입니다. 다른 역할과 각 Nginx 워커 PID도 추가할 수 있습니다. 관측기를 먼저 시작하세요.
+
+```bash
+# A — 아래 PID와 장치명은 예시입니다.
+proxy=()
+for pid in $(pgrep -P "$(cat "$LAN_DIR/nginx.pid")"); do proxy+=(--proxy-pid "$pid"); done
+qkok-lan monitor --interface enp3s0 --seconds 180 --report "$HOME/server-01.jsonl" \
+  --api-pid 1101 --chat-pid 1102 --persister-pid 1103 --classifier-pid 1104 "${proxy[@]}"
+```
+
+B에서 Bash 배열에 공통 옵션을 둡니다. 아래 세 명령은 별도 시험입니다. 하나씩 실행하고 결과·저장·자원 회복을 확인합니다. 실행마다 새 보고서 경로를 지정합니다.
+
+```bash
+# B
+lan=(-c config.local.yaml --mode lan --server-ip "$SERVER_IP" --lan-cert "$HOME/qkok-load.crt")
+qkok-load "${lan[@]}" --engine go --profile normal --stage 1 --report "$HOME/normal-01.jsonl"
+qkok-load "${lan[@]}" --engine go --profile first-come --stage 1 --report "$HOME/burst-01.jsonl"
+qkok-load "${lan[@]}" --engine python --profile first-come --stage 1 --report "$HOME/python-01.jsonl"
+```
+
+| 단계 | 동시 참여자 | 평시 60초 목표 | 버스트 3초 목표 | 버스트 전원 수신 목표 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 100 | 1 | 50 | 5,000 |
+| 2 | 500 | 5 | 250 | 125,000 |
+| 3 | 1,000 | 10 | 500 | 500,000 |
+| 4 | 2,500 | 25 | 1,250 | 3,125,000 |
+| 5 | 5,000 | 50 | 2,500 | 12,500,000 |
+| 6 | 7,500 | 75 | 3,750 | 28,125,000 |
+| 7 | 10,000 | 100 | 5,000 | 50,000,000 |
+
+- 100명 발급 파일로는 1단계까지만 가능합니다. 각 프로필을 별도로 낮은 단계부터 올립니다. 예를 들어 2,500명분을 준비했다면 먼저 `--stage 1 --to-stage 3`을 통과하고 서버 여유를 확인한 뒤 `--stage 4`를 실행합니다. 실패하면 확대를 멈추세요. 필요하면 [규모 설정](scale.example.yaml)을 `scale.local.yaml`로 복사해 연결 속도만 낮추고 `--scale scale.local.yaml`을 추가합니다. 로그인 수명 안에 입장부터 추가 수신까지 끝낼 수 있는 구간만 실행하세요.
+- B에서 `Ctrl+C`로 부하를 중단합니다. A의 관측기는 매초 새 줄을 쓰며 1~3,600초 후 또는 `Ctrl+C`로 종료합니다. **A의 관측기 종료는 B를 멈추지 않습니다.** 메모리 경고, 서버 재시작, 연결 단절이 생기면 B에서 즉시 중단하세요.
+- B의 `started_utc`~`ended_utc` 구간을 A의 `utc`와 맞춥니다. A의 CPU 평균과 RSS 최고치는 관측 시작부터의 값입니다. `peak_cgroup_pct`는 관측기가 속한 cgroup 기준입니다. `rx_bytes`·`tx_bytes`는 해당 장치 전체의 누적 증분입니다. 인접 표본의 바이트 차이 × 8 ÷ 경과 초 ÷ 1,000,000으로 Mbps를 구합니다. 전용망에서 링크 속도와 함께 비교하세요.
+- B에서 `sent < planned`이면 먼저 생성기 발화 지연을, `accepted < sent`이면 거절·미확인과 서버 접수를 봅니다. 접수가 모두 됐는데 `missing`이 있으면 A의 Chat·프록시 CPU, 송신량과 B의 수신 처리·소켓 상태를 함께 확인합니다. 한 가지 지표로 원인을 확정할 수 없습니다. [DB 읽기 전용 대조](docs/load/reproduce.md#실행)에서는 시험 전후 누적 건수 차이를 비교하세요.
+
+### 6. 문제 해결과 종료
+
+| 증상 | 확인할 곳 |
+| --- | --- |
+| 연결 거부·시간 초과 | A에서 Nginx가 지정 IP에 바인딩됐는지, 양쪽 라우팅과 방화벽, Wi-Fi 단말 간 차단 확인 |
+| 403 또는 TLS 오류 | 실제 B 출발지 IP, 고정 호스트명과 포트, 양쪽 시계와 공개 인증서 지문 확인. TLS 검증을 해제하지 않습니다. |
+| 실행 전 오류·`entry` | YAML 출처·코드·전체 인원, 발급 출처·만료·소유자·600 권한, 빈 보고서 경로, Go 재빌드 여부 확인. B에서는 서버 PID 옵션을 제거합니다. |
+| `connect` 또는 구독 실패 | Chat의 허용 Origin, 58442 포트, API와 Chat의 동일한 발급기 공개키, Nginx의 WebSocket 업그레이드 확인 |
+| `file_limit`·누락·메모리 경고 | 단계 축소 후 각 프로세스의 열린 파일과 한도, 부하 PC·서버 메모리, 망 대역폭 확인 |
+
+B의 부하 종료와 저장 완료를 확인한 뒤 A의 관측기, Nginx, 각 Java 터미널을 차례로 `Ctrl+C`로 종료합니다. A에서 `python "$QKOK/infra/demo/demo.py" load down`으로 전용 인프라를 내리고 임시 방화벽 허용을 회수합니다. 두 PC의 단기 쿠키 파일과 불필요한 인증서·키를 정리합니다. 파일을 삭제해도 쿠키는 만료 전까지 유효합니다. [노출 대응](tools/issuer/README.md)을 확인하세요. 로컬로 복귀할 때는 localhost용 설정·발급 파일로 전환하고 LAN 옵션을 전부 뺍니다.
+
+**검증 범위** — 큐콕 06d5473, GMS 비활성 환경에서 한 물리 호스트의 격리 네트워크에 프록시와 생성기를 서로 다른 사설 IP로 두고, 내부 중계를 통해 실제 백엔드와 연결했습니다. 새 부하 DB와 역할 실행 스크립트로 100명 버스트를 Go·Python 각 1회 실행해 각각 50건 접수, 5,000건 수신, 누락·중복·역순 0건과 DB 누적 100건을 확인했습니다. 허용 목록 밖의 IP는 403이었습니다. 별도 환경의 100명 Go 평시도 수신 100건을 확인했습니다. 물리 PC 두 대의 대역폭과 2,500명 이상 버스트 결과는 별도 측정이 필요합니다.
 
 ## 오프라인 단계별 부하 리허설
 

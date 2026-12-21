@@ -8,6 +8,7 @@ import re
 import socket
 import time
 from dataclasses import replace
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
@@ -188,6 +189,7 @@ async def run_stages(
             duration_seconds=seconds,
         )
         stage = Stage(cfg, event, people[: step.people], expiry, Resources(pids), target)
+        started_utc = datetime.now(UTC)
         mode = "lan" if target else "local"
         print(f"{mode} {index}단계 | {step.people}명 | {expected}건/{seconds}초", flush=True)
         reason = "interrupted"
@@ -238,6 +240,8 @@ async def run_stages(
             row["mode"] = mode
             if target:
                 row.pop("loopback_tx_bytes", None)
+                row["started_utc"] = started_utc.isoformat(timespec="milliseconds")
+                row["ended_utc"] = datetime.now(UTC).isoformat(timespec="milliseconds")
             print(json.dumps(row, ensure_ascii=False), file=stream, flush=True)
             print(
                 f"{row['status']} | 승인 {row.get('approved', '-')} | 발화 {row.get('sent', '-')} | 접수 {row.get('accepted', '-')} | 수신 {row.get('received', '-')} | 미수신 {row.get('missing', '-')}",
