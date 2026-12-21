@@ -17,6 +17,7 @@ import (
 // 부하 모드에서는 계정마다 한 번, 촬영 모드에서는 여러 장면에 걸쳐 발화한다.
 // 수신자가 달라도 같은 순번의 발신자, 본문, 접수 시각은 일치해야 한다.
 type metrics struct {
+	eventEnded                             bool
 	mu                                     sync.Mutex
 	event                                  int64
 	limit                                  int
@@ -169,6 +170,7 @@ func (m *metrics) receive(user int64, subscription string, body []byte, now time
 	case "room":
 		switch {
 		case event.Type == "EVENT_ENDED":
+			m.eventEnded = true
 			m.ended = true
 			return false, errors.New("행사 종료")
 		case strings.HasPrefix(event.Type, "GIVEAWAY_"):
@@ -369,6 +371,7 @@ func (m *metrics) snapshot(details bool) map[string]any {
 	}
 	if m.virtual != nil {
 		result["external"] = external
+		result["event_ended"] = m.eventEnded
 		result["external_senders"] = len(senders)
 		result["received_external"] = seen
 		result["missing_external"] = expected - seen

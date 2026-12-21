@@ -10,6 +10,7 @@ import (
 
 type stage struct {
 	*plan
+	film             *filmPipe
 	api              *api
 	stats            *metrics
 	sockets          []*socket
@@ -158,6 +159,9 @@ func (s *stage) run(parent context.Context) string {
 		if ctx.Err() != nil {
 			return reason()
 		}
+		if s.film != nil && !s.film.waitEntry(ctx) {
+			return reason()
+		}
 		workers.Go(func() { fail(s.participant(ctx, i)) })
 	}
 	s.phase = "구독 대기"
@@ -174,6 +178,10 @@ func (s *stage) run(parent context.Context) string {
 	}
 	if time.Until(time.Unix(s.Expiry, 0)) <= s.duration()+drain {
 		return "expiry"
+	}
+	if s.film != nil {
+		fail(s.film.serve(ctx, s))
+		return reason()
 	}
 	workers.Go(func() {
 		tick := time.NewTicker(5 * time.Second)
