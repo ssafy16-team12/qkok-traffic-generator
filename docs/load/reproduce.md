@@ -1,6 +1,6 @@
 # 한 방 1만 명 비교 실험 재현
 
-실험에서는 [큐콕 cf5a7c3](https://github.com/ssafy16-team12/qkok/tree/cf5a7c34a20e6b2e77a8977743f1534ad18dc401)의 API·Chat·Persister·Classifier를 한 프로세스씩 실행했습니다. 이후 추가된 [큐콕 load 환경 준비](https://github.com/ssafy16-team12/qkok/blob/8d0a921e7589cabf463817328e03c5c68a3b1e12/infra/demo/README.md)에서도 같은 백엔드 코드를 사용합니다. 이 실험은 별도 DB·Redis·JWT 발급기와 전용 LIVE 행사 한 곳을 준비해 실행했습니다. 외부 모델, AWS, 푸시, 쿠폰, 호스트 화면은 사용하지 않습니다.
+실험에서는 [큐콕 cf5a7c3](https://github.com/ssafy16-team12/qkok/tree/cf5a7c34a20e6b2e77a8977743f1534ad18dc401)의 API·Chat·Persister·Classifier를 한 프로세스씩 실행했습니다. [제너레이터의 load 환경](../../tools/local/README.md)에서도 외부 큐콕의 공통 Compose와 JAR을 사용합니다. 이 실험은 별도 DB·Redis·JWT 발급기와 전용 LIVE 행사 한 곳을 준비해 실행했습니다. 외부 모델, AWS, 푸시, 쿠폰, 호스트 화면은 사용하지 않습니다.
 
 ## 비교 조건
 

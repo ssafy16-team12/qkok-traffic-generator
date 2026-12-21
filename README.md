@@ -2,12 +2,15 @@
 
 콕콕콕 팀의 [큐콕](https://github.com/ssafy16-team12/qkok) 발표 영상용 트래픽 제너레이터입니다. Python 3.12와 터미널에서 실행합니다.
 
+**처음 실행할 때는 [제너레이터에서 서버 설치부터 종료까지](tools/local/README.md)를 따라가세요.** 큐콕은 서비스 코드와 공통 Compose를 제공하고, 이 저장소가 시연 전용 실행기·촬영 대본·부하 시험을 관리합니다.
+
 **[촬영 대본 〈제 질문, 보셨나요?〉](docs/film-storyboard.md)** · [평시 1만 명과 선착순 2,500명 실행](#go로-대규모-촬영하기) · [로컬 실측](docs/film-large-results.md)
 
 **실제 사용자와 함께 촬영할 때는 [촬영 당일 체크리스트](docs/filming.md)를 따라 `qkok-film`을 사용하세요.** [서버·브라우저 준비](docs/film-setup.md) · [혼합 실측 결과](docs/film-results.md)
 
 | 목적 | 명령 | 기준 |
 | --- | --- | --- |
+| 서버 관리 | `qkok-demo show` 또는 `qkok-demo load` 뒤에 동작 지정 | 외부 큐콕 경로와 JAR, 모드별 인프라·Java 역할 제어 |
 | 혼합 촬영 | `qkok-film` | 로컬 실접속, 장면별 조작, 외부 계정 구분, 실제 API 관측 |
 | 단일 채팅 시간표 | `qkok-traffic live` | 실제 입장과 채팅, 고정 시간표 |
 | 두 컴퓨터 부하 시험 | [LAN 설치부터 종료까지](#두-컴퓨터에서-lan-부하-시험하기) | A에 큐콕 서버, B에 Python 또는 Go 생성기 |
@@ -15,6 +18,20 @@
 | 오프라인 연습 | `qkok-show` | 계획과 진행자 대기, 전송 없음 |
 
 `preview`, `rehearse`, `ramp`, `qkok-show`는 계속 오프라인입니다. [처음 설치하기](#시작하기) · [AWS 없이 로컬 서버 연결하기](tools/local/README.md) · [로그인 일괄 발급](tools/issuer/README.md)
+
+## 시연 서버 관리
+
+Linux 또는 WSL2에서 `python -m pip install -e .`으로 설치합니다. 큐콕 경로 `QKOK`과 JAR 경로 `QKOK_BOOT_JAR`를 각각 절대 경로로 지정합니다. 서비스 저장소에는 별도 시연 도구가 필요 없습니다.
+
+| 순서 | 기능 촬영 | 부하 시험 |
+| --- | --- | --- |
+| 새 환경에서 한 번 | `qkok-demo show init` | `qkok-demo load init` |
+| 인프라와 Flyway | `qkok-demo show up` | `qkok-demo load up` |
+| 최초 준비 | `qkok-demo show storage`, 시드 권한·발급기·외부 설정 | 시드 권한·부하용 발급기 |
+| 로컬 기동 | `qkok-demo show check` 후 `qkok-demo show run` | `qkok-demo load check` 후 `qkok-demo load run` |
+| 종료 | Ctrl+C 후 `qkok-demo show down` | Ctrl+C 후 `qkok-demo load down` |
+
+**기존 환경은 [보존 항목과 최초 준비 여부](tools/local/README.md#1-기존-환경-확인과-설치)를 먼저 확인합니다.** 프로젝트·볼륨·JWT와 설정은 모드별로 유지됩니다. 모드 전환 전에는 기존 프록시·백엔드·인프라를 차례로 내립니다. [두 PC LAN](#두-컴퓨터에서-lan-부하-시험하기)은 load의 인프라까지만 공유하고 `tools/lan-role.sh`와 전용 Nginx를 사용합니다.
 
 ## Go로 대규모 촬영하기
 
@@ -32,7 +49,7 @@ A는 인원만 줄여도 100건입니다. 비중 1%를 유지하려면 `film.lar
 
 ### 1. 실행 환경 만들기
 
-1. Linux/WSL2에서 [서버와 인증서 준비](tools/local/README.md)를 마칩니다. A와 B는 격리된 로컬 규모 시험 환경에서 진행하고 실제 AI를 보여 줄 F는 별도 DB·Redis와 [서버 전용 GMS·MinIO·Web Push 설정](docs/film-setup.md)을 사용합니다. 운영 키와 AWS 배포는 필요 없습니다.
+1. Linux/WSL2에서 [서버와 인증서 준비](tools/local/README.md)를 마칩니다. 실제 호스트가 조작하는 A·B와 기능 촬영 F는 `show`의 별도 회차로 진행합니다. [GMS·MinIO·Web Push 설정](docs/film-setup.md)을 적용하고 대규모 촬영 전에는 모델 사용량을 확인합니다. GMS 없이 발화 패턴만 시험할 때는 별도 `load`에서 `qkok-load`를 사용합니다. 운영 키와 AWS 배포는 필요 없습니다.
 2. 1만 명 회차에서는 **서버도** 연결 한도를 확보해야 합니다. 이번 실측의 Chat 전용 실행 옵션은 `SERVER_TOMCAT_MAX_CONNECTIONS=13000`과 JVM `-Xmx3072m`였습니다. 시작 전 각 셸에서 `ulimit -Sn`, `ulimit -Hn`을 확인하세요. 프록시는 WS 하나에 양쪽 소켓을 씁니다. 단일 프록시라면 3만 개와 여유분 이상, 생성기·Chat은 각각 1만 개와 여유분 이상을 확보합니다. 예를 들어 하드 한도가 충분하다면 시작 전에 `ulimit -Sn 65536`을 적용합니다. 다중 워커는 워커별 한도와 분산을 확인합니다.
 3. 클라이언트에 Python 3.12, Go 1.25 이상과 C 컴파일러를 설치하고 제너레이터 루트에서 실행합니다. 업데이트할 때마다 같은 버전으로 다시 빌드합니다.
 
@@ -49,7 +66,7 @@ qkok-film --help
 
 - 서버 준비 계정에서 [회차 생성 절차](tools/local/README.md#5-한-회차-준비)에 따라 `demo.local.yaml`의 `host_id`와 `participants`를 설정합니다. A는 `giveaways: []`, B는 선착순 정원 10·재고 10을 예시로 사용합니다. F에서만 랜덤까지 준비해도 됩니다. A와 B를 따로 만들면 누적 입장 수와 경품 대상자가 섞이지 않습니다.
 - 예를 들어 A는 `qkok-seed demo --take film-a --dry-run` 후 `qkok-seed demo --take film-a --apply`를 실행합니다. 확인한 행사 ID의 호스트 대시보드에서 직접 시작합니다. B는 이름을 `film-b`로 바꾸고 LIVE 뒤에 `qkok-seed prizes --take film-b --dry-run`과 `qkok-seed prizes --take film-b --apply`를 실행합니다. [참여 코드·경품 ID 조회](docs/film-setup.md#시드-행사의-참여-코드)를 참고하세요. B의 경품은 아직 시작하지 않습니다.
-- **지금 촬영할 회차 한 개만** 서버에서 `bash tools/issuer/run.sh issue film-a 10000` 또는 `bash tools/issuer/run.sh issue film-b 2500`으로 발급합니다. [전용 계정으로 전달](tools/issuer/README.md)한 `~/.qkok-demo-cookies.tsv`의 권한은 0600입니다. 다음 회차에는 기존 파일을 양쪽에서 안전하게 정리하고 새 파일을 발급합니다. 로그인 유효 시간은 발급부터 15분입니다.
+- **지금 촬영할 회차 한 개만** 서버에서 `DEMO="$HOME/.qkok-demo/show"`를 지정한 뒤 `JDK_JAVA_OPTIONS="-Duser.home=$DEMO" bash tools/issuer/run.sh issue film-a 10000` 또는 `JDK_JAVA_OPTIONS="-Duser.home=$DEMO" bash tools/issuer/run.sh issue film-b 2500`으로 발급합니다. [전용 계정으로 전달](tools/issuer/README.md)한 `~/.qkok-demo-cookies.tsv`의 권한은 0600입니다. 다음 회차에는 기존 파일을 양쪽에서 안전하게 정리하고 새 파일을 발급합니다. 로그인 유효 시간은 발급부터 15분입니다.
 - 클라이언트에서 처음 한 번 `cp config.example.yaml config.local.yaml`을 실행하고 아래 항목만 바꿉니다. 다른 키와 시나리오 상대 경로는 유지합니다. `QKOK_BASE_URL`이 설정값을 덮어쓰지 않도록 확인합니다.
 
 ```yaml
@@ -267,19 +284,23 @@ qkok-lan --help
 qkok-load --help
 ```
 
-A에는 [큐콕 develop 06d5473](https://github.com/ssafy16-team12/qkok/tree/06d5473072caa12158b604c8d126b778850d20a6)과 동일한 소스나 빌드용 복사본을 이웃 폴더에 둡니다. 기존 촬영·로컬 서버와 다른 전용 계정 및 새 `qkok-demo-load` 프로젝트를 사용하세요. 같은 이름의 기존 프로젝트나 볼륨이 있으면 소유권과 용도를 먼저 확인하세요. 아래 [큐콕 load 절차](https://github.com/ssafy16-team12/qkok/blob/06d5473/infra/demo/README.md)는 인프라와 마이그레이션까지만 사용합니다. 이 버전의 `load check/run`은 localhost로 고정되어 있어 3단계에서 제너레이터의 실행 스크립트를 씁니다.
+A에서 [서버 준비](tools/local/README.md)에 필요한 공통 Compose와 JAR만 큐콕에서 참조합니다. Linux의 `flock`(util-linux)이 필요합니다. 같은 서버 OS 계정에서 진행합니다. 기존 `qkok-demo-load`를 재사용한다면 `init`과 최초 SQL은 건너뜁니다. **로컬과 LAN은 같은 load DB·Redis를 사용하므로 새 회차로 구분하고 동시에 실행하지 않습니다.** 로컬 Caddy와 Java 역할을 먼저 종료합니다. `show`가 켜져 있으면 `qkok-demo show down`까지 마칩니다.
 
 ```bash
-export QKOK="$(cd ../qkok && pwd)" DEMO="$HOME/.qkok-demo/load"
+export QKOK="$(cd ../qkok && pwd)"
+export QKOK_LAN_ISSUER_HOME="$HOME/.qkok-demo/load/lan"
+export DEMO="$QKOK_LAN_ISSUER_HOME"
 export QKOK_BOOT_JAR="$QKOK/backend/build/libs/platform.jar"
 export PG_CONTAINER=qkok-demo-load-postgres-1 TAKE=lan-01 N=100
 export LAN_DIR="$HOME/qkok-lan-01"
 (cd "$QKOK/backend" && bash gradlew bootJar)
-python "$QKOK/infra/demo/demo.py" load init   # 새 환경에서 한 번만
-python "$QKOK/infra/demo/demo.py" load up
+qkok-demo load init   # 새 환경에서 한 번만
+qkok-demo load up
 ```
 
-A에서 **새 DB에 최초 한 번만** 아래를 실행합니다. 기존 localhost용 발급기·쿠키를 재사용하거나 수정하지 않습니다. `settings.env`와 발급기 폴더를 보존하고 셸 추적과 화면 녹화를 끄세요.
+**기존 LAN 발급기가 `~/.qkok-demo/load/.qkok-demo-issuer`에 있는 경우**에만 위 두 변수를 `export QKOK_LAN_ISSUER_HOME="$HOME/.qkok-demo/load" DEMO="$HOME/.qkok-demo/load"`로 변경하세요. 기존 LAN 실행기는 이 경로를 기본값으로 유지합니다. 로컬용 키가 있으면 그대로 두고 새 LAN 발급기는 `load/lan`에 만듭니다. 출처가 다르면 실행이 거부됩니다. 셸 추적과 녹화를 끄고 기존 키·인증·쿠키 파일을 덮어쓰지 않습니다.
+
+아래에서 DB 최초 SQL은 **새 DB에서만**, 발급기 초기화와 합성 호스트 등록은 각각 해당 항목이 없을 때만 실행합니다. 기존 환경도 `read`와 `export`는 필요합니다.
 
 ```bash
 docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U platform -d qkok_demo < tools/bootstrap.sql
@@ -288,6 +309,7 @@ docker exec -it "$PG_CONTAINER" psql -X -U platform -d qkok_demo -c '\password q
 read -rsp 'qkok_seed 비밀번호 ' QKOK_DEMO_PGPASSWORD; echo
 export QKOK_DEMO_PGPASSWORD QKOK_DEMO_PGPORT=5432
 qkok-seed doctor
+mkdir -m 700 -p "$DEMO"
 JDK_JAVA_OPTIONS="-Duser.home=$DEMO" bash tools/issuer/run.sh init https://qkok-load.test:58443
 docker exec -i "$PG_CONTAINER" psql -X -U platform -d qkok_demo -c \
   "INSERT INTO users(provider,provider_subject,nickname) VALUES ('google','load-local-host','부하 시험') RETURNING id;"
@@ -318,11 +340,11 @@ SQL
 unset QKOK_DEMO_PGPASSWORD
 ```
 
-큐콕이 명시한 부하 전용 초기 데이터 절차입니다. 출력된 행사 번호와 LIVE 상태를 확인하고 참여 코드는 B 담당자에게만 안전하게 전달합니다. 호스트 로그인과 행사 시작 API는 검증 범위에서 빠집니다. 참여자 인증·입장과 채팅·저장은 실제 서비스 경로를 거칩니다.
+부하 전용 초기 데이터 절차입니다. 출력된 행사 번호와 LIVE 상태를 확인하고 참여 코드는 B 담당자에게만 안전하게 전달합니다. 호스트 로그인과 행사 시작 API는 검증 범위에서 빠집니다. 참여자 인증·입장과 채팅·저장은 실제 서비스 경로를 거칩니다.
 
 ### 3. A에서 백엔드와 단일 IP 전용 프록시 시작
 
-A의 제너레이터 루트에서 `QKOK_BOOT_JAR`를 설정한 터미널 네 개로 각각 한 줄씩 실행합니다. 4개 역할의 PID를 기록하고 모두 `Started PlatformApplication`이 나올 때까지 기다립니다. [실행 스크립트](tools/lan-role.sh)는 전용 DB 표식과 발급 출처를 대조하고, 큐콕의 load 설정처럼 외부 모델·푸시·쿠폰 저장을 끕니다. Google 로그인 설정에는 부하 전용 더미 값을 사용하고 기존 인증·CSRF 검사를 유지합니다. Chat의 연결 설정은 13,000, 최대 힙은 3 GiB입니다. 실제 수용량은 별도 측정합니다.
+A의 제너레이터 루트에서 1단계의 `QKOK_BOOT_JAR`와 `QKOK_LAN_ISSUER_HOME`을 동일하게 설정한 터미널 네 개로 각각 한 줄씩 실행합니다. 4개 역할의 PID를 기록하고 모두 `Started PlatformApplication`이 나올 때까지 기다립니다. [실행 스크립트](tools/lan-role.sh)는 전용 DB 표식과 발급 출처를 대조하고, 큐콕의 load 설정처럼 외부 모델·푸시·쿠폰 저장을 끕니다. Google 로그인 설정에는 부하 전용 더미 값을 사용하고 기존 인증·CSRF 검사를 유지합니다. Chat의 연결 설정은 13,000, 최대 힙은 3 GiB입니다. 실제 수용량은 별도 측정합니다.
 
 ```bash
 bash tools/lan-role.sh api
@@ -434,7 +456,7 @@ qkok-load "${lan[@]}" --engine python --profile first-come --stage 1 --report "$
 | `connect` 또는 구독 실패 | Chat의 허용 Origin, 58442 포트, API와 Chat의 동일한 발급기 공개키, Nginx의 WebSocket 업그레이드 확인 |
 | `file_limit`·누락·메모리 경고 | 단계 축소 후 각 프로세스의 열린 파일과 한도, 부하 PC·서버 메모리, 망 대역폭 확인 |
 
-B의 부하 종료와 저장 완료를 확인한 뒤 A의 관측기, Nginx, 각 Java 터미널을 차례로 `Ctrl+C`로 종료합니다. A에서 `python "$QKOK/infra/demo/demo.py" load down`으로 전용 인프라를 내리고 임시 방화벽 허용을 회수합니다. 두 PC의 단기 쿠키 파일과 불필요한 인증서·키를 정리합니다. 파일을 삭제해도 쿠키는 만료 전까지 유효합니다. [노출 대응](tools/issuer/README.md)을 확인하세요. 로컬로 복귀할 때는 localhost용 설정·발급 파일로 전환하고 LAN 옵션을 전부 뺍니다.
+B의 부하 종료와 저장 완료를 확인한 뒤 A의 관측기, Nginx, 각 Java 터미널을 차례로 `Ctrl+C`로 종료합니다. A에서 `qkok-demo load down`으로 전용 인프라를 내리고 임시 방화벽 허용을 회수합니다. 두 PC의 단기 쿠키 파일과 불필요한 인증서·키를 정리합니다. 파일을 삭제해도 쿠키는 만료 전까지 유효합니다. [노출 대응](tools/issuer/README.md)을 확인하세요. 로컬로 복귀할 때는 `unset QKOK_LAN_ISSUER_HOME` 후 localhost용 설정·발급 파일로 전환하고 LAN 옵션을 모두 뺍니다. 로컬과 LAN은 API 58441, Chat 58442를 공유하며 프록시는 모두 58443을 사용합니다. LAN 역할이 하나라도 실행 중이면 동일 계정의 `qkok-demo` 실행·인프라 전환·종료는 잠금으로 차단됩니다.
 
 **검증 범위** — 큐콕 06d5473, GMS 비활성 환경에서 한 물리 호스트의 격리 네트워크에 프록시와 생성기를 서로 다른 사설 IP로 두고, 내부 중계를 통해 실제 백엔드와 연결했습니다. 새 부하 DB와 역할 실행 스크립트로 100명 버스트를 Go·Python 각 1회 실행해 각각 50건 접수, 5,000건 수신, 누락·중복·역순 0건과 DB 누적 100건을 확인했습니다. 허용 목록 밖의 IP는 403이었습니다. 별도 환경의 100명 Go 평시도 수신 100건을 확인했습니다. 물리 PC 두 대의 대역폭과 2,500명 이상 버스트 결과는 별도 측정이 필요합니다.
 

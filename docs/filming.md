@@ -8,7 +8,7 @@
 - [ ] Linux 또는 WSL2에 촬영 전용 PostgreSQL·Redis·MinIO와 API·Chat·persister·classifier·push를 준비합니다. 부하 시험용 볼륨과 분리하세요. 인증서 신뢰와 `https://localhost:58443` 연결을 확인합니다.
 - [ ] 호스트와 실제 참여자 2~3명은 각각 별도 브라우저 프로필에서 로그인합니다. OS 알림·녹화와 Push 구독을 테스트합니다. 호스트 화면, 실제 참여자 화면, 필요시 터미널만 녹화하고 비밀 설정과 개발자 도구는 닫습니다.
 - [ ] 새 회차에 가상 사용자를 준비합니다. 호스트가 화면에서 행사를 시작한 후 경품을 준비합니다. 12명으로 확인할 때 선착순 정원·재고를 3으로 맞추고, 실제 사용자가 먼저 응모할 시간을 둡니다. 선착순과 랜덤의 **서로 다른 경품 번호**를 확인합니다.
-- [ ] 발급 서버에서 `bash tools/issuer/run.sh issue day-1 12`처럼 참여자별 로그인을 발급합니다. 채팅 계정 홈에 `.qkok-demo-cookies.tsv`만 0600으로 전달합니다. 기존 발급 파일은 덮어쓰지 않습니다.
+- [ ] 발급 서버에서 `JDK_JAVA_OPTIONS="-Duser.home=$HOME/.qkok-demo/show" bash tools/issuer/run.sh issue day-1 12`처럼 참여자별 로그인을 발급합니다. 채팅 계정 홈에 `.qkok-demo-cookies.tsv`만 0600으로 전달합니다. 기존 발급 파일은 덮어쓰지 않습니다.
 - [ ] 제너레이터 루트에서 `python -m pip install -e .`을 실행합니다. 처음이라면 `config.example.yaml`을 `config.local.yaml`로 복사하고 HTTPS 주소, 참여 코드, 발급 인원 전체, 초당 연결 시작 수(최대 10)를 적습니다. `qkok-session -c config.local.yaml`로 사전 점검합니다. 행사 ID와 참여 코드, 발급 출처·인원은 일치해야 합니다.
 
 ## 기본 Python 촬영 실행
