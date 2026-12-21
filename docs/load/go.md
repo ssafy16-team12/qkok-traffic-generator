@@ -1,10 +1,10 @@
 # Go로 로컬 큐콕 채팅 부하 측정하기
 
-`qkok-film`을 비롯한 촬영·리허설 도구와 기본 `qkok-load`는 Python으로 동작합니다. `qkok-load --engine go`를 선택하면 Python이 기존 YAML 검증, 로그인 파일 확인, 발화 계획 생성과 자원 감시를 맡습니다. 참여자별 REST 입장부터 WebSocket·STOMP 구독, 발화와 수신 대조는 한 단계마다 새 Go 프로세스가 담당합니다.
+기본 촬영·리허설과 기본 부하 엔진은 Python입니다. [대규모 촬영](../../README.md#go로-대규모-촬영하기)에는 `qkok-film --engine go`를 사용하세요. `qkok-load --engine go`를 선택하면 Python이 기존 YAML 검증, 로그인 파일 확인, 발화 계획 생성과 자원 감시를 맡습니다. 참여자별 REST 입장부터 WebSocket·STOMP 구독, 발화와 수신 대조는 한 단계마다 새 Go 프로세스가 담당합니다.
 
 ## 설치
 
-Linux, Python 3.12 가상환경, Go 1.25 이상이 필요합니다. 저장소 루트에서 실행하세요. 촬영만 하는 팀원은 Go 설치를 생략할 수 있습니다.
+Linux, Python 3.12 가상환경, Go 1.25 이상이 필요합니다. 저장소 루트에서 실행하세요. Python 촬영만 하는 팀원은 Go 설치를 생략할 수 있습니다.
 
 ```bash
 source .venv/bin/activate

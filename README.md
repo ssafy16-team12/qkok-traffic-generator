@@ -2,6 +2,8 @@
 
 콕콕콕 팀의 [큐콕](https://github.com/ssafy16-team12/qkok) 발표 영상용 트래픽 제너레이터입니다. Python 3.12와 터미널에서 실행합니다.
 
+**[촬영 대본 〈제 질문, 보셨나요?〉](docs/film-storyboard.md)** · [평시 1만 명과 선착순 2,500명 실행](#go로-대규모-촬영하기) · [로컬 실측](docs/film-large-results.md)
+
 **실제 사용자와 함께 촬영할 때는 [촬영 당일 체크리스트](docs/filming.md)를 따라 `qkok-film`을 사용하세요.** [서버·브라우저 준비](docs/film-setup.md) · [혼합 실측 결과](docs/film-results.md)
 
 | 목적 | 명령 | 기준 |
@@ -13,6 +15,71 @@
 | 오프라인 연습 | `qkok-show` | 계획과 진행자 대기, 전송 없음 |
 
 `preview`, `rehearse`, `ramp`, `qkok-show`는 계속 오프라인입니다. [처음 설치하기](#시작하기) · [AWS 없이 로컬 서버 연결하기](tools/local/README.md) · [로그인 일괄 발급](tools/issuer/README.md)
+
+## Go로 대규모 촬영하기
+
+[3분 30초 촬영 대본과 90초 축약안](docs/film-storyboard.md) · [회차별 로컬 결과와 한계](docs/film-large-results.md) · [장면 조작표](docs/filming.md)
+
+`qkok-film`은 촬영 진행과 실제 채팅을 담당합니다. 영상 파일을 만들려면 화면 녹화 도구를 별도로 켭니다. 기본은 Python이며 `--engine go`를 붙이면 Python이 장면과 호스트 대기, 질문·경품 조회, 보고서를 맡고 Go가 입장·구독·발화·수신 대조를 담당합니다. 같은 실행의 장면 사이에는 연결을 유지합니다. 인원 변경은 실행을 끝낸 뒤 새로 입장하는 방식입니다. **로컬 `https://localhost:58443` 한 방 전용**입니다.
+
+| 촬영 컷 | 가상 접속 | 대본과 발화 | 확인할 장면 |
+| --- | ---: | --- | --- |
+| F · 기능 | 12 → 50~100 | 기본 `film.example.yaml` | 실제 질문 묶음, 답변, 랜덤 추첨, 기기 화면 |
+| A · 평시 | 1,000 → 2,500 → 5,000 → 7,500 → 10,000 | `film.large.yaml`에 서로 다른 대사 100개, 60초 | 1만 명 중 100명이 한 번씩 보낸 방 전파 |
+| B · 선착순 | 500 → 1,000 → 2,500 | 같은 대본에서 인원의 절반이 3초간 발화 | 2,500명 중 최대 1,250건과 실제 마감·발표 |
+
+A는 인원만 줄여도 100건입니다. 비중 1%를 유지하려면 `film.large.yaml`을 루트의 `film.local.yaml`로 복사하고 `chat.count`와 `chat.speakers`를 인원÷100으로 맞춘 뒤 `--script film.local.yaml`을 지정하세요. B는 250ms씩 12구간에 분산합니다. [SPEC 4장](https://github.com/ssafy16-team12/qkok/blob/0d1e89a/docs/requirements/SPEC.md)의 평시 비율과 선착순 참여 비율을 적용한 분리 촬영입니다. 1만 명 선착순이나 두 방 동시 목표를 검증한 결과로 사용하지 마세요.
+
+### 1. 실행 환경 만들기
+
+1. Linux/WSL2에서 [서버와 인증서 준비](tools/local/README.md)를 마칩니다. A와 B는 격리된 로컬 규모 시험 환경에서 진행하고 실제 AI를 보여 줄 F는 별도 DB·Redis와 [서버 전용 GMS·MinIO·Web Push 설정](docs/film-setup.md)을 사용합니다. 운영 키와 AWS 배포는 필요 없습니다.
+2. 1만 명 회차에서는 **서버도** 연결 한도를 확보해야 합니다. 이번 실측의 Chat 전용 실행 옵션은 `SERVER_TOMCAT_MAX_CONNECTIONS=13000`과 JVM `-Xmx3072m`였습니다. 시작 전 각 셸에서 `ulimit -Sn`, `ulimit -Hn`을 확인하세요. 프록시는 WS 하나에 양쪽 소켓을 씁니다. 단일 프록시라면 3만 개와 여유분 이상, 생성기·Chat은 각각 1만 개와 여유분 이상을 확보합니다. 예를 들어 하드 한도가 충분하다면 시작 전에 `ulimit -Sn 65536`을 적용합니다. 다중 워커는 워커별 한도와 분산을 확인합니다.
+3. 클라이언트에 Python 3.12, Go 1.25 이상과 C 컴파일러를 설치하고 제너레이터 루트에서 실행합니다. 업데이트할 때마다 같은 버전으로 다시 빌드합니다.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+(cd loadgo && go mod verify && go test -race ./... && go build -o ../.venv/bin/qkok-go-worker .)
+chmod 700 .venv/bin/qkok-go-worker
+qkok-film --help
+```
+
+### 2. 회차별 행사와 로그인 준비
+
+- 서버 준비 계정에서 [회차 생성 절차](tools/local/README.md#5-한-회차-준비)에 따라 `demo.local.yaml`의 `host_id`와 `participants`를 설정합니다. A는 `giveaways: []`, B는 선착순 정원 10·재고 10을 예시로 사용합니다. F에서만 랜덤까지 준비해도 됩니다. A와 B를 따로 만들면 누적 입장 수와 경품 대상자가 섞이지 않습니다.
+- 예를 들어 A는 `qkok-seed demo --take film-a --dry-run` 후 `qkok-seed demo --take film-a --apply`를 실행합니다. 확인한 행사 ID의 호스트 대시보드에서 직접 시작합니다. B는 이름을 `film-b`로 바꾸고 LIVE 뒤에 `qkok-seed prizes --take film-b --dry-run`과 `qkok-seed prizes --take film-b --apply`를 실행합니다. [참여 코드·경품 ID 조회](docs/film-setup.md#시드-행사의-참여-코드)를 참고하세요. B의 경품은 아직 시작하지 않습니다.
+- **지금 촬영할 회차 한 개만** 서버에서 `bash tools/issuer/run.sh issue film-a 10000` 또는 `bash tools/issuer/run.sh issue film-b 2500`으로 발급합니다. [전용 계정으로 전달](tools/issuer/README.md)한 `~/.qkok-demo-cookies.tsv`의 권한은 0600입니다. 다음 회차에는 기존 파일을 양쪽에서 안전하게 정리하고 새 파일을 발급합니다. 로그인 유효 시간은 발급부터 15분입니다.
+- 클라이언트에서 처음 한 번 `cp config.example.yaml config.local.yaml`을 실행하고 아래 항목만 바꿉니다. 다른 키와 시나리오 상대 경로는 유지합니다. `QKOK_BASE_URL`이 설정값을 덮어쓰지 않도록 확인합니다.
+
+```yaml
+base_url: https://localhost:58443
+join_code: DEMO2026  # 이번 회차 코드로 교체
+participant_count: 10000  # B에서는 2500, 발급 파일 전체 인원과 일치
+connections_per_second: 100  # Go 촬영 상한. 장비 여유와 로그인 잔여 시간에 맞춰 조절
+```
+
+`qkok-session`과 Python 촬영의 연결 설정은 최대 초당 10명입니다. 별도의 12명 발급본과 낮은 속도로 사전 점검한 뒤 대규모 회차로 전환합니다. Go 촬영 자체가 전원의 본인 확인·CSRF·입장·참여자 권한·LIVE·구독 승인을 검사합니다. 입장만 확인하려면 `--scene entry`만 지정하세요.
+
+### 3. 녹화와 장면 진행
+
+아래 명령은 각 회차 준비가 끝날 때마다 **하나씩** 사용합니다. B의 41은 실제 선착순 경품 ID로 바꿉니다. 보고서 이름은 매번 새로 지정합니다.
+
+```bash
+# A · 전원 구독 후 n, 채팅 화면을 잡고 다시 n
+qkok-film -c config.local.yaml --engine go --script film.large.yaml \
+  --scene entry --scene chat --report film-a-01.json
+
+# B · 구독 후 n, 선착순 안내에서 n, OPEN 대기 문구가 나오면 호스트가 시작
+qkok-film -c config.local.yaml --engine go --script film.large.yaml \
+  --scene entry --scene first --first-id 41 --scene announcement --report film-b-01.json
+```
+
+- 모든 키는 Enter로 확정합니다. `n`은 현재 대기만 해제하고 `p`·`r`은 정지·재개, `q`는 중단입니다. 서버 시계, 기존 연결 수신, 로그인 만료는 계속됩니다. 이미 보낸 채팅은 취소되지 않습니다. 버스트 중에는 정지하지 마세요.
+- B는 서버 OPEN 확인 후 실제 참여자에게 2초를 주고 상태를 다시 확인합니다. **채팅 시도와 경품 당첨은 별개입니다.** 첫 묶음에서 마감돼도 남은 채팅이 이어질 수 있습니다. 발표 조회는 4%인 100명이 5초 동안 현황판과 내 당첨을 각각 조회합니다. SPEC의 최대 읽기 부하는 이 컷의 측정 대상에 포함하지 않았습니다.
+- `--scene announcement`를 빼면 발화에 집중할 수 있습니다. 이후 같은 행사에서 `--scene announcement --first-id 41`만 별도 보고서로 실행할 수 있습니다. 이미 닫힌 경품은 재사용하지 않습니다. 질문을 포함하려면 `--scene questions --scene clusters` 순으로 같은 실행에서 지정합니다. 1,000명 초과 시 단독 전체 질문 조회는 차단합니다.
+- `status=finished`, `worker_status=done`(위 두 명령), `approved=target`, 장면별 `planned=sent`, `missed=0`, 접수와 구독자별 수신을 함께 확인합니다. `unconfirmed`, `missing`, `unmatched_sequences`, 중복·역순·거절이 없어야 합니다. `all_ms.p95`는 한 메시지가 모든 가상 구독자에게 도착한 지연의 95백분위입니다. Go의 `send_lag_ms`는 Python에서 발화 묶음을 요청하기까지의 지연입니다. 저장과 당첨은 서버에서 별도 대조합니다.
+- `skipped_closed`, `timeout`, 관측 실패나 STOMP 오류가 있으면 보고서를 보존하고 인원·조회 비율을 낮춰 새 회차를 준비합니다. 늦은 구간은 몰아 보내지 않습니다. 3초는 발화 시간이며 수신 대기는 별도로 최대 약 15초입니다. 녹화 전에 동일 장비·브라우저 상태로 다시 확인하세요.
 
 ## 실제 채팅과 질문 확인
 
