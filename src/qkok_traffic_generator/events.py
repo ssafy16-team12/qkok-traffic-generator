@@ -38,6 +38,7 @@ class Listener:
     room: Room
     user: int
     ready: bool = False
+    receipts: dict[str, tuple] = field(default_factory=dict, repr=False)
     early: list[int] = field(default_factory=list)
 
     def handle(self, frame: Frame, now: float):
@@ -71,7 +72,21 @@ class Listener:
             self.early.clear()
             return
         key = data.get("clientMsgId")
-        pending = results.pending.get(key) if isinstance(key, str) else None
+        if not isinstance(key, str) or not key:
+            raise ValueError("개인 응답 식별자 누락")
+        receipt = (
+            kind,
+            data.get("seq"),
+            data.get("acceptedAt"),
+            data.get("reason"),
+            data.get("retryAfterSeconds"),
+        )
+        if key in self.receipts:
+            if self.receipts[key] != receipt:
+                raise ValueError("같은 메시지의 접수 응답 불일치")
+            # 같은 ID로 재전송한 뒤 늦게 도착한 동일 응답은 한 번만 반영한다.
+            return
+        pending = results.pending.get(key)
         if not self.ready or pending is None or pending.user != self.user:
             raise ValueError("승인되지 않았거나 일치하지 않는 개인 응답")
         if kind == "CHAT_ACCEPTED":
@@ -82,6 +97,7 @@ class Listener:
         elif kind != "CHAT_REJECTED" or not isinstance(data.get("reason"), str):
             raise ValueError("개인 응답 형식 오류")
         results.acknowledge(self.user, kind, data, now)
+        self.receipts[key] = receipt
 
     def broadcast(self, data):
         kind = data["type"]

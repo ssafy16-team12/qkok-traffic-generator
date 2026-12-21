@@ -19,7 +19,7 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from qkok_traffic_generator import chat, config, schedule, service, session_check, stomp
+from qkok_traffic_generator import chat, config, live, schedule, service, session_check, stomp
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -70,6 +70,7 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         self.status = "LIVE"
         self.member = True
         self.reply = "CONNECTED"
+        self.approve = None
         self.closed = set()
         self.headers = {i: {"X-XSRF-TOKEN": f"test-only-{i}"} for i in self.paths}
         with tempfile.TemporaryDirectory() as directory:
@@ -145,10 +146,41 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
                     destinations.add(frame.headers["destination"])
                     if destinations == {"/user/queue/events", "/topic/events/7"}:
                         self.listeners[user] = ws
+                        if self.approve:
+                            await self.event(ws, "ack", type=self.approve, roomId=7, fromSeq=0)
                         if len(self.listeners) == len(self.people):
                             self.ready.set()
                 elif frame.command == "SEND":
                     self.sent.append((user, frame.headers, json.loads(frame.body)))
+                    if self.approve:
+                        data = self.sent[-1][2]
+                        at = "2026-12-20T07:31:00Z"
+                        seq = len(self.sent)
+                        await self.event(
+                            ws,
+                            "ack",
+                            type="CHAT_ACCEPTED",
+                            clientMsgId=data["clientMsgId"],
+                            seq=seq,
+                            acceptedAt=at,
+                        )
+                        for listener in self.listeners.values():
+                            await self.event(
+                                listener,
+                                "room",
+                                type="CHAT_BATCH",
+                                roomId=7,
+                                items=[
+                                    {
+                                        "seq": seq,
+                                        "userId": user,
+                                        "text": data["text"],
+                                        "nickname": "시연",
+                                        "acceptedAt": at,
+                                    }
+                                ],
+                            )
+                        continue
                     # 전송 본문을 그대로 돌려준다. 접수 결과와 AI 결과는 만들지 않는다.
                     echo = stomp.Frame("MESSAGE", {"subscription": "room"}, frame.body).encode()
                     for listener in self.listeners.values():
@@ -312,3 +344,54 @@ class RehearsalSessionTest(unittest.IsolatedAsyncioTestCase):
         self.status = "UNKNOWN"
         self.assertEqual((await self.probe("join"))[0], 1)
         self.assertNotIn("/api/csrf", self.paths[1])
+
+    async def event(self, ws, channel, **data):
+        await ws.send_str(
+            stomp.Frame("MESSAGE", {"subscription": channel}, json.dumps(data).encode()).encode()
+        )
+
+    async def live_probe(self, approval):
+        self.approve = approval
+        settings, scenario, _ = config.load(ROOT / "config.example.yaml")
+        settings = replace(
+            settings,
+            participant_count=2,
+            base_url=self.origin,
+            connections_per_second=10,
+            duration_seconds=1,
+            messages_per_second=2,
+        )
+        create = aiohttp.ClientSession
+
+        def trusted(**kwargs):
+            return create(connector=aiohttp.TCPConnector(ssl=self.trust), **kwargs)
+
+        with (
+            patch.object(aiohttp, "ClientSession", trusted),
+            patch.object(live, "read_batch", return_value=(7, self.people, float("inf"))),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            code = await live.live(settings, scenario)
+        self.assertNotIn("test-only", output.getvalue())
+        return code, output.getvalue()
+
+    async def test_live_requires_approval_and_counts_all_clients(self):
+        code, output = await self.live_probe("ROOM_JOINED")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("'수신': 4", output)
+        self.assertEqual(self.closed, {1, 2})
+        self.assertTrue(all(set(data) == {"clientMsgId", "text"} for _, _, data in self.sent))
+
+    async def test_failed_approval_stops_without_sending(self):
+        code, _ = await self.live_probe("ROOM_JOIN_FAILED")
+        self.assertEqual(code, 1)
+        self.assertFalse(self.sent)
+        self.assertEqual(self.closed, set(self.listeners))
+
+    async def test_scheduled_live_does_not_join(self):
+        self.status = "SCHEDULED"
+        code, _ = await self.live_probe("ROOM_JOINED")
+        self.assertEqual(code, 1)
+        self.assertFalse(self.sent)
+        self.assertNotIn("/api/events/7/join", self.paths[1])

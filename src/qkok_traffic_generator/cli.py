@@ -72,9 +72,21 @@ def main() -> int:
         "--dashboard", action="store_true", help="ramp의 단계별 처리 현황을 한 화면에서 확인"
     )
     args = parser.parse_args()
-    if args.mode == "live":
-        parser.error("실채팅 차단 — CONNECT 검증·구독 승인·SEND 처리와 방 배치 계약 확인 필요")
     try:
+        if args.mode == "live":
+            from .live import live
+
+            if (
+                args.config is None
+                or any(
+                    x is not None
+                    for x in (args.profile, args.stage, args.rooms, args.to_stage, args.report)
+                )
+                or args.dashboard
+            ):
+                parser.error("live는 격리 시연용 -c 설정 파일만 지정하세요.")
+            settings, scenario, _ = load(args.config)
+            return asyncio.run(live(settings, scenario))
         if args.mode == "ramp":
             if not args.profile:
                 parser.error("ramp는 --profile로 상황을 지정하세요.")

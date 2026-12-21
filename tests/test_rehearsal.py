@@ -101,7 +101,7 @@ class RehearsalTest(unittest.TestCase):
         self.assertIn("실제 전송 0건", output.getvalue())
         self.assertNotIn(self.settings.join_code, output.getvalue())
 
-    def test_live_blocked_before_config_or_network(self):
+    def test_live_requires_explicit_config_before_network(self):
         with (
             patch("sys.argv", ["qkok-traffic", "live"]),
             patch("qkok_traffic_generator.cli.load") as read,

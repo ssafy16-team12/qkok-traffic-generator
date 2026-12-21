@@ -39,6 +39,8 @@ class EventsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.results.summary()["수신"], 0)
         self.second.handle(self.approval, 0)
         self.first.handle(reply, 1)
+        self.first.handle(reply, 1)
+        self.assertEqual(len(self.results.accepted), 1)
         self.assertEqual(self.results.summary()["미수신"], 1)
         self.first.handle(batch(4), 1)
         self.second.handle(batch(4), 1)
@@ -53,6 +55,8 @@ class EventsTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             self.second.handle(reply, 1)
         self.first.handle(reply, 1)
+        self.first.handle(reply, 1)
+        self.assertEqual(len(self.results.accepted), 1)
         for frame in (batch(4, 12), batch(4, text="다른 내용")):
             with self.assertRaises(ValueError):
                 self.first.handle(frame, 1)
