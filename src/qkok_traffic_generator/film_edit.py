@@ -129,7 +129,17 @@ def captions(rows, duration):
         for j, (name, key) in enumerate(metrics):
             x = 400 + j * (1500 // len(metrics))
             lines.append(label(start, end, x, 998, 30, GRAY, name))
-            lines.append(label(start, end, x, 1040, 46, WHITE, f"{row[key]:,}"))
+            lines.append(
+                label(
+                    start,
+                    end,
+                    x,
+                    1040,
+                    36 if row[key] >= 1000000000 else 46,
+                    WHITE,
+                    f"{row[key]:,}",
+                )
+            )
     return "".join(lines)
 
 
@@ -212,6 +222,8 @@ def render(take, output, start=0, end=None, overlay=True):
                 "-v",
                 "error",
                 "-xerror",
+                "-abort_on",
+                "empty_output",
                 "-n",
                 "-protocol_whitelist",
                 "file",
