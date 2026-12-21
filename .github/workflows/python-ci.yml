@@ -27,6 +27,10 @@ jobs:
             # 초기 CLI PR 병합 전 독립적인 통신 모듈 검사
             python -m pip install "aiohttp>=3.12,<4" "PyYAML>=6,<7"
           fi
+      - name: 격리 화면 녹화·합성 도구 설치
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth ffmpeg fonts-noto-cjk
       - name: Python 구문과 로컬 테스트 검증
         env:
           PYTHONPATH: src
