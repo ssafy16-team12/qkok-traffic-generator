@@ -40,18 +40,12 @@ var (
 
 func (p *plan) validate() error {
 	n := len(p.People)
-	if n < 100 || n > 10000 || n%100 != 0 || p.Event <= 0 || !codePattern.MatchString(p.JoinCode) ||
-		!(p.Rate >= 0.1 && p.Rate <= 100) ||
+	if n < 100 || n%100 != 0 ||
 		!(p.Profile == "normal" && len(p.Actions) == n/100 || p.Profile == "first-come" && len(p.Actions) == n/2) {
 		return errPlan
 	}
-	users := make(map[int64]bool, n)
-	tokens := make(map[string]bool, n)
-	for _, v := range p.People {
-		if v.User < 1 || users[v.User] || tokens[v.Token] || !tokenPattern.MatchString(v.Token) {
-			return errPlan
-		}
-		users[v.User], tokens[v.Token] = true, true
+	if err := p.validatePeople(); err != nil {
+		return err
 	}
 	used := make(map[int]bool)
 	for _, a := range p.Actions {
@@ -98,4 +92,20 @@ func messageID() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+func (p *plan) validatePeople() error {
+	n := len(p.People)
+	if n < 1 || n > 10000 || p.Event <= 0 || !codePattern.MatchString(p.JoinCode) || !(p.Rate >= 0.1 && p.Rate <= 100) {
+		return errPlan
+	}
+	users := make(map[int64]bool, n)
+	tokens := make(map[string]bool, n)
+	for _, v := range p.People {
+		if v.User < 1 || users[v.User] || tokens[v.Token] || !tokenPattern.MatchString(v.Token) {
+			return errPlan
+		}
+		users[v.User], tokens[v.Token] = true, true
+	}
+	return nil
 }

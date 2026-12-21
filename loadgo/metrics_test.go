@@ -248,3 +248,37 @@ func TestMetricDeadlineAndCacheOwnership(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestFilmMixedAndRepeated(t *testing.T) {
+	m := newMetrics(7, 2)
+	m.virtual = map[int64]bool{11: true, 12: true}
+	tm := time.Now()
+	for _, id := range []int64{11, 12} {
+		m.start(id, tm)
+	}
+	external := strings.ReplaceAll(metricBatch(4, 5), `"userId":11`, `"userId":13`)
+	metricFeed(t, m, 11, "room", external, tm, false)
+	metricFeed(t, m, 11, "ack", metricsJoin, tm, true)
+	metricFeed(t, m, 12, "ack", strings.Replace(metricsJoin, ":3", ":4", 1), tm, true)
+	if m.report()["missing_external"] != 1 {
+		t.Fatal(m.report())
+	}
+	metricFeed(t, m, 12, "room", external, tm, false)
+	if m.sent(11, "attempt", metricsPrivate, tm) != nil || m.sent(11, "early", metricsPrivate, tm.Add(time.Second)) == nil || m.sent(11, "again", metricsPrivate, tm.Add(2*time.Second)) != nil {
+		t.Fatal("재발화 간격")
+	}
+	metricFail(t, m, 12, "ack", metricAccept(6))
+	metricFeed(t, m, 11, "ack", strings.Replace(metricAccept(7), "attempt", "again", 1), tm.Add(3*time.Second), false)
+	metricFeed(t, m, 11, "ack", metricAccept(6), tm.Add(4*time.Second), false)
+	for _, id := range []int64{11, 12} {
+		metricFeed(t, m, id, "room", metricBatch(6, 7), tm.Add(5*time.Second), false)
+	}
+	r := m.report()
+	if r["received"] != 4 || r["external"] != 2 || r["received_external"] != 3 || r["missing_external"] != 0 || r["accepted"] != 2 || r["accepted_at"] != nil || m.snapshot(true)["accepted_at"].(map[int]string)[2] != metricsStamp {
+		t.Fatal(r)
+	}
+	metricFeed(t, m, 11, "room", external, tm, false)
+	if m.report()["external_duplicates"] != 2 {
+		t.Fatal(m.report())
+	}
+}

@@ -14,17 +14,20 @@ import (
 	"unicode/utf8"
 )
 
-// 한 단계에서 계정마다 한 번 구독하고 최대 한 번 발화한다.
+// 부하 모드에서는 계정마다 한 번, 촬영 모드에서는 여러 장면에 걸쳐 발화한다.
 // 수신자가 달라도 같은 순번의 발신자, 본문, 접수 시각은 일치해야 한다.
 type metrics struct {
-	mu       sync.Mutex
-	event    int64
-	limit    int
-	epoch    time.Time
-	ended    bool
-	readers  map[int64]*metricReader
-	ids      map[string]bool
-	messages map[int64]*metricMessage
+	eventEnded                             bool
+	mu                                     sync.Mutex
+	event                                  int64
+	limit                                  int
+	epoch                                  time.Time
+	ended                                  bool
+	readers                                map[int64]*metricReader
+	ids                                    map[string]*attempt
+	virtual                                map[int64]bool // 촬영 시작 전 확정한다. 입장 중인 계정도 외부로 세지 않는다.
+	externalDuplicates, externalInversions int
+	messages                               map[int64]*metricMessage
 	// 본문 바이트까지 같은 최근 16개 배치의 검증 결과만 재사용한다.
 	cache                                   map[string][]*metricMessage
 	keys                                    [16]string
@@ -41,9 +44,15 @@ type metricReader struct {
 	boundary, previous int64
 	early              [][]*metricMessage
 	queued             int
-	id, text           string
-	sent               time.Time
-	reply              *metricReply
+	lastSend           time.Time
+}
+
+type attempt struct {
+	user  int64
+	index int
+	text  string
+	sent  time.Time
+	reply *metricReply
 }
 
 type metricMessage struct {
@@ -80,7 +89,7 @@ type metricEvent struct {
 func newMetrics(event int64, users int) *metrics {
 	return &metrics{
 		event: event, limit: users, readers: make(map[int64]*metricReader),
-		ids: make(map[string]bool), messages: make(map[int64]*metricMessage),
+		ids: make(map[string]*attempt), messages: make(map[int64]*metricMessage),
 		cache: make(map[string][]*metricMessage), rejected: make(map[string]int),
 	}
 }
@@ -105,15 +114,15 @@ func (m *metrics) sent(user int64, id, text string, now time.Time, deadline ...t
 		return errMissed
 	}
 	r := m.readers[user]
-	if m.ended || r == nil || !r.ready || r.id != "" || id == "" || m.ids[id] {
+	if m.ended || r == nil || !r.ready || id == "" || m.ids[id] != nil || (!r.lastSend.IsZero() && (m.virtual == nil || now.Sub(r.lastSend) < 1300*time.Millisecond)) {
 		return errors.New("구독 승인 또는 중복 발화 오류")
 	}
 	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > 500 ||
 		strings.IndexFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) != -1 {
 		return errors.New("채팅 형식 오류")
 	}
-	r.id, r.text, r.sent = id, text, now
-	m.ids[id] = true
+	r.lastSend = now
+	m.ids[id] = &attempt{user: user, index: len(m.ids) + 1, text: text, sent: now}
 	m.pending++
 	return nil
 }
@@ -161,6 +170,7 @@ func (m *metrics) receive(user int64, subscription string, body []byte, now time
 	case "room":
 		switch {
 		case event.Type == "EVENT_ENDED":
+			m.eventEnded = true
 			m.ended = true
 			return false, errors.New("행사 종료")
 		case strings.HasPrefix(event.Type, "GIVEAWAY_"):
@@ -205,11 +215,12 @@ func (m *metrics) match(seq, user int64, text, at string) (*metricMessage, error
 }
 
 func (m *metrics) personal(user int64, r *metricReader, reply *metricReply, now time.Time) error {
-	if !r.ready || r.id == "" || r.id != reply.ID {
+	a := m.ids[reply.ID]
+	if !r.ready || a == nil || a.user != user {
 		return errors.New("개인 응답 식별자 오류")
 	}
-	if r.reply != nil {
-		if !reflect.DeepEqual(r.reply, reply) {
+	if a.reply != nil {
+		if !reflect.DeepEqual(a.reply, reply) {
 			return errors.New("동일 발화의 개인 응답 불일치")
 		}
 		return nil
@@ -219,15 +230,15 @@ func (m *metrics) personal(user int64, r *metricReader, reply *metricReply, now 
 		if reply.Seq <= r.boundary {
 			return errors.New("승인 경계 이전의 접수 응답")
 		}
-		msg, err := m.match(reply.Seq, user, r.text, reply.AcceptedAt)
+		msg, err := m.match(reply.Seq, user, a.text, reply.AcceptedAt)
 		if err != nil {
 			return err
 		}
 		if msg.accepted {
 			return errors.New("중복 접수 순번")
 		}
-		msg.accepted, msg.sent = true, r.sent.Sub(m.epoch)
-		m.acks = append(m.acks, now.Sub(r.sent))
+		msg.accepted, msg.sent = true, a.sent.Sub(m.epoch)
+		m.acks = append(m.acks, now.Sub(a.sent))
 	case "CHAT_REJECTED":
 		if reply.Reason == nil {
 			return errors.New("거절 사유 누락")
@@ -248,7 +259,7 @@ func (m *metrics) personal(user int64, r *metricReader, reply *metricReply, now 
 	default:
 		return errors.New("개인 응답 형식 오류")
 	}
-	r.reply = reply
+	a.reply = reply
 	m.pending--
 	if m.ended {
 		return errors.New("행사 종료 또는 참여 권한 상실")
@@ -280,11 +291,19 @@ func (m *metrics) observe(r *metricReader, batch []*metricMessage, at time.Durat
 			msg.mask = make([]uint64, (m.limit+63)/64)
 		}
 		if msg.mask[word]&bit != 0 {
-			m.duplicates++
+			if m.virtual != nil && !m.virtual[msg.user] {
+				m.externalDuplicates++
+			} else {
+				m.duplicates++
+			}
 			continue
 		}
 		if msg.seq < r.previous {
-			m.inversions++
+			if m.virtual != nil && !m.virtual[msg.user] {
+				m.externalInversions++
+			} else {
+				m.inversions++
+			}
 		}
 		r.previous = msg.seq
 		msg.mask[word] |= bit
@@ -299,13 +318,35 @@ func (m *metrics) observe(r *metricReader, batch []*metricMessage, at time.Durat
 	}
 }
 
-func (m *metrics) report() map[string]any {
+func (m *metrics) report() map[string]any { return m.snapshot(false) }
+
+// 촬영 파이프의 접수 시각은 내 질문 API 대조용이다. 보고서에는 넣지 않는다.
+func (m *metrics) snapshot(details bool) map[string]any {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var first, all []time.Duration
 	received, unmatched := 0, 0
+	external, seen, expected := 0, 0, 0
+	senders := map[int64]bool{}
+	var boundaries []int64
+	if m.virtual != nil {
+		for _, r := range m.readers {
+			if r.ready {
+				boundaries = append(boundaries, r.boundary)
+			}
+		}
+		slices.Sort(boundaries)
+	}
 	for _, msg := range m.messages {
 		if msg.seen == 0 {
+			continue
+		}
+		if m.virtual != nil && !m.virtual[msg.user] {
+			external++
+			seen += msg.seen
+			senders[msg.user] = true
+			idx, _ := slices.BinarySearch(boundaries, msg.seq)
+			expected += idx
 			continue
 		}
 		if !msg.accepted {
@@ -318,7 +359,7 @@ func (m *metrics) report() map[string]any {
 			all = append(all, msg.last-msg.sent)
 		}
 	}
-	return map[string]any{
+	result := map[string]any{
 		"started": len(m.readers), "approved": len(m.approvals),
 		"sent": len(m.ids), "accepted": len(m.acks),
 		"rejected": maps.Clone(m.rejected), "unconfirmed": m.pending,
@@ -328,6 +369,25 @@ func (m *metrics) report() map[string]any {
 		"entry_ms": distribution(m.approvals), "ack_ms": distribution(m.acks),
 		"first_ms": distribution(first), "all_ms": distribution(all),
 	}
+	if m.virtual != nil {
+		result["external"] = external
+		result["event_ended"] = m.eventEnded
+		result["external_senders"] = len(senders)
+		result["received_external"] = seen
+		result["missing_external"] = expected - seen
+		result["external_duplicates"] = m.externalDuplicates
+		result["external_out_of_order"] = m.externalInversions
+		if details {
+			accepted := make(map[int]string)
+			for _, a := range m.ids {
+				if a.reply != nil && a.reply.Type == "CHAT_ACCEPTED" {
+					accepted[a.index] = a.reply.AcceptedAt
+				}
+			}
+			result["accepted_at"] = accepted
+		}
+	}
+	return result
 }
 
 // Python distribution과 동일한 nearest-rank 밀리초 분포다. 표본이 없으면 null이다.

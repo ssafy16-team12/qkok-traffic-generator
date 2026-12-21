@@ -24,6 +24,10 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if p.Profile == "film" {
+		runFilm(ctx, &p, reader, json.NewEncoder(os.Stdout))
+		return
+	}
 	go func() {
 		reader.ReadByte()
 		cancel()
