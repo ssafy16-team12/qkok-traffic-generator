@@ -26,8 +26,8 @@ chat:
 questions: {seconds: 30, speakers: 40, count: 36, question_ratio: 0.66}
 answer: {seconds: 12, speakers: 15, count: 12, question_ratio: 0.5}
 encore: {seconds: 8, speakers: 10, count: 8, question_ratio: 0.5}
-# 선착순은 OPEN 확인 후 사람이 먼저 응모하도록 기다립니다.
-first: {seconds: 3, ratio: 0.5, delay_seconds: 2}
+# 선착순은 OPEN 확인 후 녹화 중인 참여자가 먼저 응모하도록 가상 발화를 늦춥니다.
+first: {seconds: 3, ratio: 0.5, delay_seconds: 5}
 announcement: {seconds: 3, ratio: 0.5}
 celebrate:
   seconds: 8
