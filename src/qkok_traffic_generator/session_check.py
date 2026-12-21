@@ -107,7 +107,7 @@ async def run(settings, scenario, labels, path, mode):
             return 0 if compare(expected, observe(items, responses)) else 1
         return 0
     except SessionExpired:
-        print(f"WebSocket 로그인 만료(4401) | 확인 {completed}명 | 중단")
+        print(f"WebSocket 로그인 만료·로그아웃(4401) | 확인 {completed}명 | 중단")
         return 1
     except (aiohttp.ClientError, OSError, ValueError, RecursionError, OverflowError):
         # 응답 원문과 예외에는 인증 정보가 들어갈 수 있다. 입장 요청은 재시도하지 않는다.

@@ -102,7 +102,7 @@ async def receive(ws: ClientWebSocketResponse):
         if (message.type == WSMsgType.CLOSE and message.data == 4401) or getattr(
             ws, "close_code", None
         ) == 4401:
-            raise SessionExpired("로그인 만료로 연결이 종료됐습니다.")
+            raise SessionExpired("로그인 만료 또는 로그아웃으로 연결이 종료됐습니다.")
         if message.type == WSMsgType.TEXT:
             chunk = message.data.encode()
         elif message.type == WSMsgType.BINARY:

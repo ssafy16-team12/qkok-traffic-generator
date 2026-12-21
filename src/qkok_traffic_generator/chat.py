@@ -1,4 +1,4 @@
-"""채팅 전송 형식과 개인 접수·방 전파 집계. 배치 외형은 확정 후 분리해 해석한다."""
+"""전송 형식과 개인 접수·방 전파 집계."""
 
 import json
 from collections import Counter
@@ -31,6 +31,7 @@ class Pending:
     user: int
     subscription: Subscription
     send_index: int
+    text: str = field(repr=False)
 
 
 @dataclass
@@ -74,7 +75,7 @@ class Results:
             raise PermissionError("구독 승인 또는 전송 대기 시간이 필요합니다.")
         key, body = outgoing(text)
         self.sent += 1
-        self.pending[key] = Pending(user, self.subscriptions[user][-1], self.sent)
+        self.pending[key] = Pending(user, self.subscriptions[user][-1], self.sent, text)
         await send_body(body)
         return key
 
