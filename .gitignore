@@ -49,6 +49,12 @@ film-*.json
 /loadgo/loadgo
 /loadgo/qkok-go-worker
 
+# 시연 환경과 역할별 로그
+.qkok-demo/
+settings.env
+storage.json
+*.log
+
 # 동시 녹화 및 후편집 산출물
 film-takes/
 *.mkv

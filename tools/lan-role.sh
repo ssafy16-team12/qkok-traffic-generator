@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 큐콕 develop 06d5473의 load 설정을 LAN 출처로 실행한다. 초기에 상속한 앱 설정은 버린다.
+# 제너레이터의 load 설정을 LAN 출처로 실행한다. 초기에 상속한 앱 설정은 버린다.
 set -eu
 umask 077
 if [[ $# != 1 || ! $1 =~ ^(api|chat|persister|classifier)$ ]]; then
@@ -11,7 +11,15 @@ fi
 home="$HOME/.qkok-demo/load"
 cd "$home"
 [[ ! -L "$home" && "$(stat -c %u:%a .)" == "$EUID:700" ]] || exit 2
-issuer="$home/.qkok-demo-issuer"
+# 각 LAN 역할은 잠금을 공유하고 실행기에서 DB 전환과 종료를 막는다.
+exec 9>>"$home/../launcher.lock"
+flock -sn 9 || { echo '실행 중인 시연 명령을 먼저 종료하세요.' >&2; exit 2; }
+# 기존 LAN 발급기를 기본으로 유지하고 localhost 발급기와 공존할 때만 분리한다.
+issuer_home=${QKOK_LAN_ISSUER_HOME:-$home}
+[[ "$issuer_home" == "$home" || "$issuer_home" == "$home/lan" ]] || exit 2
+[[ -d "$issuer_home" && ! -L "$issuer_home" && "$(stat -c %u:%a "$issuer_home")" == "$EUID:700" ]] || exit 2
+issuer="$issuer_home/.qkok-demo-issuer"
+[[ -d "$issuer" && ! -L "$issuer" && "$(stat -c %u:%a "$issuer")" == "$EUID:700" ]] || exit 2
 origin=https://qkok-load.test:58443
 for file in settings.env "$issuer/binding" "$issuer/verify.properties" "$issuer/public.json"; do
     [[ -f "$file" && ! -L "$file" && "$(stat -c %u:%a "$file")" == "$EUID:600" ]] || exit 2
@@ -27,7 +35,7 @@ fi
 # DB 비밀번호는 정리된 셸 안에서 읽어 Java의 환경에만 전달한다.
 echo "$1 PID $$"
 exec env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 \
-    SPRING_PROFILES_ACTIVE="$1" QKOK_BOOT_JAR="$QKOK_BOOT_JAR" \
+    ISSUER_DIR="$issuer" SPRING_PROFILES_ACTIVE="$1" QKOK_BOOT_JAR="$QKOK_BOOT_JAR" \
     bash -eu <<'ROLE'
 export SERVER_ADDRESS=127.0.0.1 FLYWAY_ENABLED=false GMS_ENABLED=false
 export COUPON_STORAGE_ENABLED=false AWS_EC2_METADATA_DISABLED=true
@@ -41,7 +49,8 @@ while IFS='=' read -r key value; do
     esac
 done < settings.env
 [[ -n "${DB_PASSWORD:-}" && -n "${REDIS_PASSWORD:-}" ]] || exit 2
-issuer="file:$PWD/.qkok-demo-issuer"
+issuer="file:$ISSUER_DIR"
+unset ISSUER_DIR
 heap=768
 case "$SPRING_PROFILES_ACTIVE" in
     api)

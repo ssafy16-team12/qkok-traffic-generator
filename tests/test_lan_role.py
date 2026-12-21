@@ -69,3 +69,17 @@ echo started
         for binding in ("other\n" + lan.ORIGIN, "instance\nhttps://localhost:58443"):
             self.binding.write_text(binding)
             self.assertNotEqual(self.invoke("api").returncode, 0)
+
+    def test_lan_shared_lock_and_separate_issuer(self):
+        import fcntl
+
+        home = self.binding.parents[1]
+        self.env["QKOK_LAN_ISSUER_HOME"] = str(home / "lan")
+        self.assertNotEqual(self.invoke("api").returncode, 0)
+        (home / "lan").mkdir(mode=0o700)
+        self.binding.parent.rename(home / "lan/.qkok-demo-issuer")
+        with (home.parent / "launcher.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertNotEqual(self.invoke("api").returncode, 0)
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            self.assertEqual(self.invoke("api").returncode, 0)

@@ -2,6 +2,8 @@
 
 **시연 서버 관리자 전용**입니다. Linux, JDK 21, 전용 OS 계정과 Git 밖에 있는 전용 홈을 사용하세요. 홈과 상위 경로는 신뢰하는 계정만 쓸 수 있어야 합니다. 경로에는 영문·숫자·점·밑줄·하이픈을 씁니다. 운영 계정·인스턴스·키, 원격 포트 포워딩을 사용하지 마세요. 실제 배포 설정은 자동으로 변경하지 않습니다.
 
+**[qkok-demo 환경](../local/README.md)에서는 아래의 단독 실행 예시 대신 모드별 홈을 지정합니다.** 로컬은 `DEMO="$HOME/.qkok-demo/show"` 또는 `DEMO="$HOME/.qkok-demo/load"`, LAN은 [LAN 전용 발급 경로](../../README.md#두-컴퓨터에서-lan-부하-시험하기)를 사용합니다. 모든 init·issue 명령 앞에 `JDK_JAVA_OPTIONS="-Duser.home=$DEMO"`를 붙입니다. 이 경우 서버 파일 위치는 `$DEMO/.qkok-demo-issuer/`와 `$DEMO/.qkok-demo-cookies.tsv`입니다.
+
 ## 1. 최초 한 번
 
 1. [격리 DB와 촬영 회차](../../README.md#격리된-시연-db에-사용자-준비하기)를 준비합니다. 관리자가 지정한 로컬 qkok_demo DB의 qkok_seed 비밀번호를 QKOK_DEMO_PGPASSWORD로, 포트를 QKOK_DEMO_PGPORT로 주입합니다. 셸 기록·디버그 로그에 값을 남기지 마세요.
