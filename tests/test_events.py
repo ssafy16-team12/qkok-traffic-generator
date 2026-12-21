@@ -87,3 +87,25 @@ class EventsTest(unittest.IsolatedAsyncioTestCase):
         self.first.handle(message("EVENT_ENDED", "room"), 2)
         self.assertTrue(self.results.ended)
         self.assertFalse(self.results.active)
+
+    async def test_identical_batches_are_still_counted_per_socket(self):
+        self.room.batches = {}
+        reply = await self.send()
+        self.first.handle(reply, 1)
+        self.first.handle(batch(4), 1)
+        self.second.handle(batch(4), 1)
+        self.assertEqual(self.second.early, [4])
+        self.second.handle(self.approval, 1)
+        self.second.handle(batch(4), 1)
+        self.assertEqual(self.results.summary()["수신"], 2)
+        self.assertEqual(self.results.duplicates, 1)
+        with self.assertRaises(ValueError):
+            self.first.handle(batch(4, text="변경"), 2)
+        with self.assertRaises(ValueError):
+            self.first.handle(Frame("MESSAGE", {"subscription": "ack"}, batch(4).body), 2)
+        for seq in range(5, 22):
+            self.first.handle(batch(seq), 2)
+        self.assertEqual(len(self.room.batches), 16)
+        self.assertNotIn(batch(4).body, self.room.batches)
+        with self.assertRaises(ValueError):
+            self.first.handle(batch(4, user=13), 3)

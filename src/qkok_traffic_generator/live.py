@@ -13,6 +13,8 @@ from .session_check import read_batch
 
 
 class Run:
+    heartbeat_tolerance = 2
+
     def __init__(self, settings, event, people, expiry):
         self.resolver = None
         self.settings = settings
@@ -49,7 +51,9 @@ class Run:
                 await asyncio.sleep(max(0, self.next_socket - time.monotonic()))
                 self.check_time()
                 self.next_socket = time.monotonic() + 1 / cfg.connections_per_second
-            async with stomp.channel(session, cfg.base_url, event, headers) as (socket, stream):
+            async with stomp.channel(
+                session, cfg.base_url, event, headers, tolerance=self.heartbeat_tolerance
+            ) as (socket, stream):
                 listener = Listener(self.room, user)
                 async with asyncio.timeout(10):
                     while not listener.ready:

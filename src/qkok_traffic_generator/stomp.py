@@ -93,7 +93,7 @@ class SessionExpired(ConnectionError):
     """큐콕 WebSocket 종료 코드 4401. 재전송 없이 세션을 닫는다."""
 
 
-async def receive(ws: ClientWebSocketResponse):
+async def receive(ws: ClientWebSocketResponse, *, tolerance=2):
     timeout = 10.0
     decoder = Decoder()
     while True:
@@ -114,7 +114,7 @@ async def receive(ws: ClientWebSocketResponse):
                 raise ConnectionError("STOMP 오류 응답")
             if frame.command == "CONNECTED":
                 send_ms, _ = heartbeat_settings(frame)
-                timeout = 2 * max(10, send_ms / 1000) if send_ms else None
+                timeout = tolerance * max(10, send_ms / 1000) if send_ms else None
             yield frame
 
 
@@ -132,14 +132,14 @@ async def heartbeat(ws, seconds):
         await ws.send_str("\n")
 
 
-async def connect(ws, host, csrf):
+async def connect(ws, host, csrf, *, tolerance=2):
     if not valid_csrf(csrf):
         raise ValueError("CONNECT용 CSRF 헤더를 확인하세요.")
     request = Frame(
         "CONNECT", {"host": host, "accept-version": "1.2", "heart-beat": "10000,10000", **csrf}
     )
     await ws.send_str(request.encode())
-    stream = receive(ws)
+    stream = receive(ws, tolerance=tolerance)
     async with asyncio.timeout(10):
         reply = await anext(stream)
     if reply.command != "CONNECTED" or reply.headers.get("version") != "1.2":
@@ -149,11 +149,13 @@ async def connect(ws, host, csrf):
 
 
 @asynccontextmanager
-async def subscribed(ws: ClientWebSocketResponse, host: str, event_id: int, csrf: dict[str, str]):
+async def subscribed(
+    ws: ClientWebSocketResponse, host: str, event_id: int, csrf: dict[str, str], *, tolerance=2
+):
     """구독 요청까지만 수행한다. 승인 판정은 큐콕 계약 확정 후 호출자가 처리한다."""
     if type(event_id) is not int or event_id < 1:
         raise ValueError("행사 번호를 확인하세요.")
-    stream, want_ms = await connect(ws, host, csrf)
+    stream, want_ms = await connect(ws, host, csrf, tolerance=tolerance)
     destinations = {"ack": "/user/queue/events", "room": f"/topic/events/{event_id}"}
     async with asyncio.TaskGroup() as group:
         pulse = None
@@ -204,11 +206,11 @@ async def check_connection(session, base_url, csrf):
 
 
 @asynccontextmanager
-async def channel(session, base_url: str, event_id: int, csrf: dict[str, str]):
+async def channel(session, base_url: str, event_id: int, csrf: dict[str, str], *, tolerance=2):
     """참여자 전용 세션을 소유한 호출자가 행사 입장 후 연다."""
     async with (
         open_socket(session, base_url) as (socket, host),
-        subscribed(socket, host, event_id, csrf) as stream,
+        subscribed(socket, host, event_id, csrf, tolerance=tolerance) as stream,
     ):
         yield socket, stream
 
