@@ -95,6 +95,7 @@ class FilmTest(unittest.IsolatedAsyncioTestCase):
             [24, 6, 4],
         )
         burst = segments["first"]
+        self.assertEqual((burst.delay, burst.seconds), (5, 3))
         self.assertEqual(len({x.participant for x in burst.messages}), 6)
         self.assertTrue(all(0 <= x.at < 3 and not x.question_id for x in burst.messages))
         self.assertEqual(self.f.reads, (6, 3))
