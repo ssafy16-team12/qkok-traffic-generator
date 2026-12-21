@@ -19,6 +19,7 @@ qkok-session = "qkok_traffic_generator.session_check:main"
 qkok-coupons = "qkok_traffic_generator.coupons:main"
 qkok-seed = "qkok_traffic_generator.seed:main"
 qkok-show = "qkok_traffic_generator.show:main"
+qkok-record = "qkok_traffic_generator.film_record:main"
 
 [tool.ruff]
 line-length = 100
