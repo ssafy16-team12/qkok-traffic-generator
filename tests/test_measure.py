@@ -1,5 +1,7 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from qkok_traffic_generator import resources
@@ -51,3 +53,17 @@ class MetricsTest(unittest.IsolatedAsyncioTestCase):
             r.sample()
         self.assertGreater(r.report()["processes"]["generator"]["peak_rss_mib"], 0)
         self.assertEqual(r.report()["peak_cgroup_pct"], 86)
+
+    def test_nested_cgroup_and_parent_limit(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "cgroup").write_text("0::/slice/parent/worker.scope" + chr(10))
+        (root / "mountinfo").write_text(f"1 0 0:24 /slice {root} ro - cgroup2 cgroup2 rw")
+        worker = root / "parent/worker.scope"
+        worker.mkdir(parents=True)
+        for path, usage in ((worker, 90), (worker.parent, 60)):
+            (path / "memory.max").write_text("100")
+            (path / "memory.current").write_text(str(usage))
+            (path / "memory.stat").write_text("inactive_file 3")
+        self.assertAlmostEqual(resources.memory_fraction(root), 0.87)
+        (worker / "memory.max").write_text("max")
+        self.assertAlmostEqual(resources.memory_fraction(root), 0.57)
