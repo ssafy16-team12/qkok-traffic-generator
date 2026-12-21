@@ -39,7 +39,7 @@ class LocalLoadTest(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(ValueError):
                 load.validate(replace(self.cfg, base_url=address), self.spec, 1)
-        resolver = load.Loopback()
+        resolver = load.PinnedResolver()
         self.assertEqual((await resolver.resolve("localhost", 444))[0]["host"], "127.0.0.1")
         with self.assertRaises(PermissionError):
             await resolver.resolve("other")

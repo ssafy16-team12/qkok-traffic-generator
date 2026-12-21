@@ -51,7 +51,7 @@ class OriginGuard(aiohttp.TraceConfig):
 
 
 @asynccontextmanager
-async def session_for(base_url: str, person: Participant, *, resolver=None):
+async def session_for(base_url: str, person: Participant, *, resolver=None, ssl_context=True):
     origin = URL(base_url)
     if origin.scheme != "https" or not origin.host or origin != origin.origin():
         raise ValueError("HTTPS 출처를 확인하세요.")
@@ -66,7 +66,11 @@ async def session_for(base_url: str, person: Participant, *, resolver=None):
     cookie["samesite"] = "Lax"
     jar.update_cookies(cookies, response_url=origin)
 
-    options = {} if resolver is None else {"connector": aiohttp.TCPConnector(resolver=resolver)}
+    options = (
+        {}
+        if resolver is None
+        else {"connector": aiohttp.TCPConnector(resolver=resolver, ssl=ssl_context)}
+    )
     async with aiohttp.ClientSession(
         **options,
         trace_configs=[OriginGuard(origin)],

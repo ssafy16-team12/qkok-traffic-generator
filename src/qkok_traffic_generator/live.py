@@ -17,6 +17,7 @@ class Run:
 
     def __init__(self, settings, event, people, expiry):
         self.resolver = None
+        self.ssl_context = True
         self.settings = settings
         self.people = people
         self.expiry = expiry
@@ -41,7 +42,9 @@ class Run:
         event = self.room.event
         user = person.user_id
         self.check_time()
-        async with service.session_for(cfg.base_url, person, resolver=self.resolver) as session:
+        async with service.session_for(
+            cfg.base_url, person, resolver=self.resolver, ssl_context=self.ssl_context
+        ) as session:
             await service.identify(session, person)
             if await service.event_by_code(session, cfg.join_code) != (event, "LIVE"):
                 raise PermissionError("행사 불일치 또는 LIVE 아님")

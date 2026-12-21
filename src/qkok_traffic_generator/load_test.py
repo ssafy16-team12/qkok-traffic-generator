@@ -1,4 +1,4 @@
-"""승인된 로컬 큐콕 한 방에서만 SPEC 4장의 실제 단계를 실행한다."""
+"""승인된 로컬·LAN 큐콕 한 방에서만 SPEC 4장의 실제 단계를 실행한다."""
 
 import argparse
 import asyncio
@@ -13,21 +13,27 @@ from pathlib import Path
 
 from aiohttp.abc import AbstractResolver
 
-from . import config, go_load, scale
+from . import config, go_load, lan, scale
 from .live import Run
 from .measure import StageResults, distribution
 from .resources import Resources
 from .session_check import read_batch
 
 
-class Loopback(AbstractResolver):
+class PinnedResolver(AbstractResolver):
+    def __init__(self, target: lan.LanTarget | None = None):
+        self.target = target
+
     async def resolve(self, host, port=0, family=socket.AF_INET):
-        if host != "localhost":
+        if self.target:
+            if (host, port) != (lan.HOST, lan.PORT):
+                raise PermissionError("LAN 시험 대상 불일치")
+        elif host != "localhost":
             raise PermissionError("루프백 전용")
         return [
             {
                 "hostname": host,
-                "host": "127.0.0.1",
+                "host": self.target.ip if self.target else "127.0.0.1",
                 "port": port,
                 "family": socket.AF_INET,
                 "proto": socket.IPPROTO_TCP,
@@ -39,8 +45,11 @@ class Loopback(AbstractResolver):
         pass
 
 
-def validate(settings, spec, last):
-    if not re.fullmatch(r"https://localhost:[1-9][0-9]{0,4}", settings.base_url):
+def validate(settings, spec, last, target=None):
+    if target:
+        if settings.base_url != lan.ORIGIN:
+            raise ValueError("LAN 전용 출처를 확인하세요.")
+    elif not re.fullmatch(r"https://localhost:[1-9][0-9]{0,4}", settings.base_url):
         raise ValueError("로컬 부하는 https://localhost:포트 전용입니다.")
     if spec.rooms != 1 or spec.connections_per_second > 100:
         raise ValueError("한 번에 한 방, 초당 최대 100명까지 연결하세요.")
@@ -82,9 +91,11 @@ class Stage(Run):
     # 10초 주기 브로커의 두 번째 검사 시각 직후까지 수신 여유를 둔다.
     heartbeat_tolerance = 3
 
-    def __init__(self, settings, event, people, expiry, resources):
+    def __init__(self, settings, event, people, expiry, resources, target=None):
         super().__init__(settings, event, people, expiry)
-        self.resolver = Loopback()
+        self.resolver = PinnedResolver(target)
+        if target:
+            self.ssl_context = target.context
         self.room.results = StageResults()
         self.room.batches = {}
         self.resources = resources
@@ -161,7 +172,9 @@ class Stage(Run):
         }
 
 
-async def run_stages(settings, spec, last, profile, batch, pids, stream, *, binary=None):
+async def run_stages(
+    settings, spec, last, profile, batch, pids, stream, *, binary=None, target=None
+):
     event, people, expiry = batch
     for index in range(spec.stage, last + 1):
         step = replace(spec, stage=index)
@@ -174,8 +187,9 @@ async def run_stages(settings, spec, last, profile, batch, pids, stream, *, bina
             connections_per_second=spec.connections_per_second,
             duration_seconds=seconds,
         )
-        stage = Stage(cfg, event, people[: step.people], expiry, Resources(pids))
-        print(f"로컬 {index}단계 | {step.people}명 | {expected}건/{seconds}초", flush=True)
+        stage = Stage(cfg, event, people[: step.people], expiry, Resources(pids), target)
+        mode = "lan" if target else "local"
+        print(f"{mode} {index}단계 | {step.people}명 | {expected}건/{seconds}초", flush=True)
         reason = "interrupted"
         row = None
         try:
@@ -195,7 +209,9 @@ async def run_stages(settings, spec, last, profile, batch, pids, stream, *, bina
                     "batch_ms": 250 if profile == "first-come" else None,
                     "planned": expected,
                 }
-                await go_load.launch(row, cfg, (event, stage.people, expiry), actions, pids, binary)
+                await go_load.launch(
+                    row, cfg, (event, stage.people, expiry), actions, pids, binary, target
+                )
                 status = row.pop("status")
                 reason = verdict(row, step.people, expected, "" if status == "done" else status)
             else:
@@ -219,6 +235,9 @@ async def run_stages(settings, spec, last, profile, batch, pids, stream, *, bina
                 row["engine"] = "go" if binary else "python"
             else:
                 row["status"] = reason
+            row["mode"] = mode
+            if target:
+                row.pop("loopback_tx_bytes", None)
             print(json.dumps(row, ensure_ascii=False), file=stream, flush=True)
             print(
                 f"{row['status']} | 승인 {row.get('approved', '-')} | 발화 {row.get('sent', '-')} | 접수 {row.get('accepted', '-')} | 수신 {row.get('received', '-')} | 미수신 {row.get('missing', '-')}",
@@ -232,8 +251,11 @@ async def run_stages(settings, spec, last, profile, batch, pids, stream, *, bina
 
 
 def main():
-    parser = argparse.ArgumentParser(description="격리된 로컬 큐콕 실부하", allow_abbrev=False)
+    parser = argparse.ArgumentParser(description="격리된 로컬·LAN 큐콕 실부하", allow_abbrev=False)
     parser.add_argument("-c", "--config", type=Path, required=True)
+    parser.add_argument("--mode", choices=("local", "lan"), default="local")
+    parser.add_argument("--server-ip", help="LAN 서버의 사설 IPv4")
+    parser.add_argument("--lan-cert", type=Path, help="LAN 서버의 공개 인증서")
     parser.add_argument("--engine", choices=("python", "go"), default="python")
     parser.add_argument("--scale", type=Path, default=Path("scale.example.yaml"))
     parser.add_argument("--stage", type=int, required=True)
@@ -253,12 +275,13 @@ def main():
         cfg, _, _ = config.load(args.config)
         spec = scale.load_scale(args.scale, args.stage, None)
         last = args.stage if args.to_stage is None else args.to_stage
-        validate(cfg, spec, last)
         pids = {
             k.removesuffix("_pid"): v
             for k, v in vars(args).items()
             if k.endswith("_pid") and v is not None
         }
+        target = lan.select_target(args.mode, args.server_ip, args.lan_cert, pids)
+        validate(cfg, spec, last, target)
         if any(pid <= 0 for pid in pids.values()):
             raise ValueError
         # 전체 파일과 설정은 정확히 일치해야 한다. 이번 단계의 앞 N명만 사용한다.
@@ -270,12 +293,14 @@ def main():
             os.open(args.report, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8"
         ) as stream:
             return asyncio.run(
-                run_stages(cfg, spec, last, args.profile, batch, pids, stream, binary=binary)
+                run_stages(
+                    cfg, spec, last, args.profile, batch, pids, stream, binary=binary, target=target
+                )
             )
     except KeyboardInterrupt:
         return 130
     except (ValueError, OSError, OverflowError, AttributeError):
-        parser.error("로컬 주소·설정·발급 파일·단계·프로세스·새 보고서 경로를 확인하세요.")
+        parser.error("모드·주소·인증서·설정·발급 파일·단계·프로세스·새 보고서 경로를 확인하세요.")
 
 
 if __name__ == "__main__":
