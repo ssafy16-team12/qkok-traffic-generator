@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: 시연 도구 의존성 설치
+      - name: 시연 실행기와 제너레이터 설치
         run: |
           if test -f pyproject.toml; then
             python -m pip install .
@@ -27,7 +27,9 @@ jobs:
             # 초기 CLI PR 병합 전 독립적인 통신 모듈 검사
             python -m pip install "aiohttp>=3.12,<4" "PyYAML>=6,<7"
           fi
-      - name: Python 구문과 로컬 테스트 검증
+      - name: 시연 실행기 설치 확인
+        run: qkok-demo --help
+      - name: Python 구문과 실행기 포함 전체 회귀 테스트
         env:
           PYTHONPATH: src
         run: |
