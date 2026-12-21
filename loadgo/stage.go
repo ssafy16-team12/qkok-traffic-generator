@@ -179,10 +179,6 @@ func (s *stage) run(parent context.Context) string {
 	if time.Until(time.Unix(s.Expiry, 0)) <= s.duration()+drain {
 		return "expiry"
 	}
-	if s.film != nil {
-		fail(s.film.serve(ctx, s))
-		return reason()
-	}
 	workers.Go(func() {
 		tick := time.NewTicker(5 * time.Second)
 		defer tick.Stop()
@@ -198,6 +194,10 @@ func (s *stage) run(parent context.Context) string {
 			}
 		}
 	})
+	if s.film != nil {
+		fail(s.film.serve(ctx, s))
+		return reason()
+	}
 	fail(s.play(ctx))
 	return reason()
 }
