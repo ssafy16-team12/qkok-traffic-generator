@@ -151,7 +151,9 @@ qkok-traffic preview --profile announcement --stage 6 --rooms 2
 
 ## 로컬 큐콕에 실제 단계별 부하 보내기
 
-[실측 결과와 재현 절차](docs/load/README.md)에서 평시 5,000명과 버스트 1,000명의 성공·미달 회차를 함께 확인할 수 있습니다.
+[Python·Go 비교 결과](docs/load/comparison.md) · [버스트 결과](docs/load/burst-comparison.md) · [로컬 재현](docs/load/reproduce.md) · [이전 Python 실험](docs/load/README.md)
+
+실제 로컬 한 방에서 Go는 1만 명이 연결된 상태로 평시 100건을 접수하고 구독자별 100만 건을 수신했습니다. 3초 버스트는 별도로 시험했으며 2,500명에서 두 구현 모두 통과하지 못했습니다.
 
 기본 실행기는 Python입니다. 대규모 실험은 [Go 선택 설치·비교 안내](docs/load/go.md)를 참고하세요. Linux에서 `python -m pip install -e .`로 명령을 갱신한 뒤 [같은 컴퓨터에 큐콕을 준비](tools/local/README.md)합니다. GMS를 끄고 격리된 LIVE 행사 한 곳을 비워 두세요. 실제 참여 기록과 채팅이 남습니다. 다른 방·외부 서버로 전달하는 프록시를 사용하지 마세요.
 

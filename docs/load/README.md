@@ -1,5 +1,7 @@
 # GMS를 끈 로컬 큐콕 실부하 기록
 
+이 문서는 Caddy를 사용한 초기 Python 실험입니다. 후속 실험은 [1만 명 Python·Go 비교](comparison.md)와 [버스트 결과](burst-comparison.md)를 참고하세요.
+
 2026-12-21 · [큐콕 develop c494af7](https://github.com/ssafy16-team12/qkok/tree/c494af75707c2552e39d248e44f690977d837524) · [SPEC 4장](https://github.com/ssafy16-team12/qkok/blob/c494af75707c2552e39d248e44f690977d837524/docs/requirements/SPEC.md) · [실행별 집계와 저장 관측](measurements.jsonl)
 
 평시 5,000명과 3초 버스트 1,000명에서 각각 한 회차씩 목표를 달성했습니다. 5,000명 평시 재시험에서는 50건 모두 접수됐고 구독자별 수신은 250,000건, 전원 수신 p95는 1.53초였습니다. 앞선 발화 미달과 입장 중단을 감안해 7,500명·10,000명 평시와 2,500명 이상 버스트는 실행하지 않았습니다.
