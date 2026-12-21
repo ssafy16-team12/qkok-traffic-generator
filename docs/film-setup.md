@@ -46,7 +46,7 @@ export S3_ENDPOINT=http://127.0.0.1:9000
 
 ## 시드 행사의 참여 코드
 
-`qkok-seed demo`는 행사 ID를 출력합니다. [현재 행사 API](https://github.com/ssafy16-team12/qkok/blob/cf5a7c3/backend/src/main/java/com/team12/platform/room/api/RoomController.java)에서 `joinCode`는 생성 응답에 있고, 기존 행사 조회 응답에는 없습니다. 시드 행사에 대해 코드를 확인할 호스트 화면이 없다면 **녹화·로그 수집이 꺼진 서버 관리 단말**에서만 아래 읽기 전용 조회를 사용합니다. 접속은 격리 DB의 `qkok_seed` 계정으로 합니다. 이번 회차 코드만 비공개로 전달하고 설정 파일과 함께 Git에서 제외합니다.
+`qkok-seed demo`는 행사 ID를 출력합니다. [현재 행사 API](https://github.com/ssafy16-team12/qkok/blob/cf5a7c3/backend/src/main/java/com/team12/platform/room/api/RoomController.java)에서 `joinCode`는 생성 응답에 있고, 기존 행사 조회 응답에는 없습니다. [호스트 화면](https://github.com/ssafy16-team12/qkok/blob/0d1e89a/frontend/src/host/joinCodes.js)은 생성한 브라우저에 코드를 보관합니다. 시드로 만든 행사는 이 코드가 없으므로 **녹화·로그 수집이 꺼진 서버 관리 단말**에서만 아래 읽기 전용 조회를 사용합니다. 접속은 격리 DB의 `qkok_seed` 계정으로 합니다. 이번 회차 코드만 비공개로 전달하고 설정 파일과 함께 Git에서 제외합니다.
 
 ```sql
 BEGIN READ ONLY;
@@ -68,7 +68,7 @@ COMMIT;
 
 | 담당 | 확인하거나 구현할 항목 |
 | --- | --- |
-| 프런트엔드 | [cf5a7c3 화면](https://github.com/ssafy16-team12/qkok/blob/cf5a7c3/frontend/src/PlatformHome.vue)은 제목만 렌더링합니다. 실제 로그인·행사 진입·호스트 제어·질문·당첨·쿠폰·알림 UI와 서비스 워커가 필요합니다. 시드 행사 ID로 진입할 수 있는 경로와 경품 카드 재조회를 확인하세요. |
+| 프런트엔드 | [0d1e89a 화면](https://github.com/ssafy16-team12/qkok/blob/0d1e89a/frontend/src/router.js)에는 로그인과 호스트 경로가 있습니다. 시드 행사 ID로 `/host/events/{id}`를 확인하세요. 참여자 채팅방·내 질문·당첨·쿠폰·알림 UI와 서비스 워커는 촬영 전에 다시 점검합니다. |
 | 백엔드 | 호스트가 시드 행사의 참여 코드를 재조회할 방법, 참여자에게 공개하지 않는 당첨 순번·재고의 제한된 서버 측 대조, 모델 처리 단계·최초 배정 커밋의 관측 가능 여부를 확인하세요. 실제 참여자 API에 민감한 값을 추가할 필요는 없습니다. |
 | 촬영 운영 | Google 콜백·시연 계정, VAPID·GMS 사용 권한, 로컬 CA 신뢰, OS 알림 방해 금지 해제와 녹화 도구의 배너 캡처 여부를 실기기에서 점검하세요. |
 
