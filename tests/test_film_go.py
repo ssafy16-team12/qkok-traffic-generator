@@ -45,6 +45,7 @@ class GoFilmTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len({m.text for m in normal["chat"].messages}), 100)
         self.assertEqual((normal["chat"].seconds, len(normal["chat"].messages)), (60, 100))
         burst, reads = self.plan(2500, "first", "announcement")
+        self.assertEqual((burst["first"].delay, burst["first"].seconds), (5, 3))
         slots = Counter(x.at for x in burst["first"].messages)
         self.assertEqual((len(slots), max(slots.values()), sum(slots.values())), (12, 105, 1250))
         self.assertEqual(reads, (100, 5))
