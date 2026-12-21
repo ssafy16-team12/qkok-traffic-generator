@@ -107,6 +107,9 @@ func (s *socket) subscribe(host, csrf string) error {
 	if err != nil || reply.command != "CONNECTED" || reply.version != "1.2" {
 		return errStomp
 	}
+	if reply.beats == "" {
+		reply.beats = "0,0"
+	}
 	incoming, outgoing, ok := strings.Cut(reply.beats, ",")
 	recv, errIn := beatInterval(incoming)
 	send, errOut := beatInterval(outgoing)
@@ -176,7 +179,7 @@ type stompFrame struct {
 
 // 큐콕이 사용하는 고정 헤더 값만 읽는다. 본문은 다음 readSTOMP 호출 전까지만 유효하다.
 func readSTOMP(r *bufio.Reader) (stompFrame, error) {
-	frame := stompFrame{beats: "0,0"}
+	frame := stompFrame{}
 	length := -1
 	for used := 0; ; {
 		line, err := r.ReadSlice('\n')
@@ -191,7 +194,7 @@ func readSTOMP(r *bufio.Reader) (stompFrame, error) {
 			break
 		}
 		used += len(line)
-		if used > 8192 || bytes.IndexAny(line, "\r\x00") >= 0 {
+		if used > 8192 || !utf8.Valid(line) || bytes.IndexAny(line, "\r\x00") >= 0 {
 			return frame, errStomp
 		}
 		if frame.command == "" {
@@ -207,10 +210,19 @@ func readSTOMP(r *bufio.Reader) (stompFrame, error) {
 		}
 		switch string(key) {
 		case "version":
+			if len(val) == 0 || frame.version != "" {
+				return frame, errStomp
+			}
 			frame.version = string(val)
 		case "heart-beat":
+			if len(val) == 0 || frame.beats != "" {
+				return frame, errStomp
+			}
 			frame.beats = string(val)
 		case "subscription":
+			if len(val) == 0 || frame.subscription != "" {
+				return frame, errStomp
+			}
 			frame.subscription = string(val)
 		case "content-length":
 			n, err := strconv.ParseUint(string(val), 10, 32)

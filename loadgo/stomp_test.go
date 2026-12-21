@@ -238,7 +238,10 @@ func TestSTOMPExpiryAndTimeout(t *testing.T) {
 }
 
 func TestSTOMPBoundaries(t *testing.T) {
-	for _, input := range []string{"MESSAGE\ncontent-length:1\n\nab\x00", "MESSAGE\ncontent-length:-1\n\n", "MESSAGE\ncontent-length:1048577\n\n", "MESSAGE\nmalformed\n\n\x00", "MESSAGE\n\n" + strings.Repeat("x", stompLimit+1) + "\x00"} {
+	for _, input := range []string{
+		"MESSAGE\nsubscription:room\nsubscription:ack\n\n\x00",
+		"CONNECTED\nversion:1.1\nversion:1.2\n\n\x00",
+		"MESSAGE\ncontent-length:1\n\nab\x00", "MESSAGE\ncontent-length:-1\n\n", "MESSAGE\ncontent-length:1048577\n\n", "MESSAGE\nmalformed\n\n\x00", "MESSAGE\n\n" + strings.Repeat("x", stompLimit+1) + "\x00"} {
 		if _, err := readSTOMP(bufio.NewReader(strings.NewReader(input))); err == nil {
 			t.Fatal("잘못된 프레임 허용")
 		}
