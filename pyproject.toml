@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = ["aiohttp>=3.12,<4", "PyYAML>=6,<7", "Pillow>=11,<13", "psycopg[binary]>=3.2,<4", "boto3>=1.36,<2"]
 
 [project.scripts]
+qkok-edit = "qkok_traffic_generator.film_edit:main"
 qkok-film = "qkok_traffic_generator.film:main"
 qkok-load = "qkok_traffic_generator.load_test:main"
 qkok-lan = "qkok_traffic_generator.lan_server:main"
