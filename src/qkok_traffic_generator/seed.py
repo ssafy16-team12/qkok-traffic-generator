@@ -42,9 +42,13 @@ def connect():
 
 
 @contextmanager
-def database(apply: bool):
+def database(apply: bool, *, snapshot: bool = False):
     with connect() as db:
-        if not apply:
+        if snapshot:
+            if apply:
+                raise SetupError("스냅샷 조회에는 쓰기를 허용하지 않습니다.")
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        elif not apply:
             db.execute("SET TRANSACTION READ ONLY")
         safe = db.execute("""
             SELECT current_database()='qkok_demo' AND current_user='qkok_seed'
