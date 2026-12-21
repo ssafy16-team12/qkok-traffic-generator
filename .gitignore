@@ -44,3 +44,7 @@ demo.local.yaml
 # 촬영 설정과 집계
 film.local.yaml
 film-*.json
+
+# Go 로컬 부하 실행 파일
+/loadgo/loadgo
+/loadgo/qkok-go-worker
