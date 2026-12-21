@@ -39,10 +39,21 @@ def select_target(mode: str, ip: str | None, cert: Path | None, pids: dict) -> L
         r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+\n-----END CERTIFICATE-----", pem
     ):
         raise ValueError("서버의 공개 인증서 한 장만 사용하세요.")
-    # 시스템 CA와 환경변수는 읽지 않는다. 연결 시 SAN·기간도 검증한다.
+    # 일반 TLS 검증 직후, HTTP 헤더를 쓰기 전에 서버가 제시한 인증서 자체도 확인한다.
+    # 환경에 별도 신뢰 루트가 이미 주입돼 있어도 다른 인증서에 로그인 쿠키를 보내지 않는다.
+    expected = ssl.PEM_cert_to_DER_cert(pem)
+
+    class PinnedSocket(ssl.SSLObject):
+        def do_handshake(self):
+            super().do_handshake()
+            if self.getpeercert(binary_form=True) != expected:
+                raise ssl.SSLCertVerificationError("LAN 서버 인증서 불일치")
+
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.hostname_checks_common_name = False
+    context.sslobject_class = PinnedSocket
+    before = context.cert_store_stats()
     context.load_verify_locations(cadata=pem)
-    if context.cert_store_stats() != {"x509": 1, "x509_ca": 0, "crl": 0}:
+    if context.cert_store_stats() != {**before, "x509": before["x509"] + 1}:
         raise ValueError("서버 전용 인증서를 확인하세요.")
     return LanTarget(ip, pem, context)
