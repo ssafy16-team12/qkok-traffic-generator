@@ -1,4 +1,4 @@
-# 시연 리허설용 예시. live는 서버 계약 확정 전까지 차단됩니다.
+# preview·rehearse는 오프라인입니다. live는 격리 환경 주소와 전용 로그인 파일이 필요합니다.
 base_url: https://demo.example.invalid
 join_code: DEMO2026
 participant_count: 12

@@ -1,0 +1,14 @@
+{
+	admin off
+	auto_https off
+}
+
+https://localhost:58443 {
+	bind 127.0.0.1
+	tls {$QKOK_LOCAL_CERT} {$QKOK_LOCAL_KEY}
+	reverse_proxy /ws 127.0.0.1:58442
+	reverse_proxy /api/* 127.0.0.1:58441
+	reverse_proxy /oauth2/* 127.0.0.1:58441
+	reverse_proxy /login/* 127.0.0.1:58441
+	reverse_proxy 127.0.0.1:5173
+}
