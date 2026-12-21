@@ -42,6 +42,7 @@ class GoFilmTest(unittest.IsolatedAsyncioTestCase):
 
     def test_split_takes_and_limits(self):
         normal, _ = self.plan(10000, "chat")
+        self.assertEqual(len({m.text for m in normal["chat"].messages}), 100)
         self.assertEqual((normal["chat"].seconds, len(normal["chat"].messages)), (60, 100))
         burst, reads = self.plan(2500, "first", "announcement")
         slots = Counter(x.at for x in burst["first"].messages)
