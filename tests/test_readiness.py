@@ -18,8 +18,15 @@ class ReadinessTests(unittest.TestCase):
 
     def test_only_selected_take(self):
         db = MagicMock()
-        db.execute.return_value.fetchone.side_effect = [None, ("other",), (PROFILE,)]
+        db.execute.return_value.fetchone.side_effect = [
+            None,
+            ("other",),
+            (PROFILE,),
+            ("oai-te3s-1536-sym-v1",),
+        ]
         for _ in range(2):
             with self.assertRaises(SetupError):
                 check_profile(db, "day-1")
         check_profile(db, "day-1")
+        check_profile(db, "day-1")
+        self.assertEqual(PROFILE, "oai-te3l-1536-sym-v1")
