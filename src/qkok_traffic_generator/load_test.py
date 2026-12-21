@@ -180,12 +180,13 @@ async def run_stages(settings, spec, last, profile, batch, pids, stream):
                 stage.resources.sample()
                 reason = ""
         except (ExceptionGroup, OSError, MemoryError, ValueError) as exc:
-            reason = (
-                "memory"
-                if isinstance(exc, MemoryError)
-                or (isinstance(exc, ExceptionGroup) and exc.subgroup(MemoryError))
-                else "aborted"
-            )
+            reason = "aborted"
+            for error, label in ((MemoryError, "memory"), (TimeoutError, "timeout")):
+                if isinstance(exc, error) or (
+                    isinstance(exc, ExceptionGroup) and exc.subgroup(error)
+                ):
+                    reason = label
+                    break
         finally:
             row = stage.report(index, profile, expected, reason)
             print(json.dumps(row, ensure_ascii=False), file=stream, flush=True)

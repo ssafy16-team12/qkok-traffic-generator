@@ -144,3 +144,9 @@ class LocalLoadTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
                 with self.assertRaises(SystemExit):
                     load.main()
+
+    async def test_nested_timeout_redacts_error(self):
+        error = ExceptionGroup("private", [TimeoutError("private")])
+        self.assertEqual(await self.simulate(AsyncMock(side_effect=error)), 1)
+        self.assertNotIn("private", self.report.getvalue())
+        self.assertEqual(json.loads(self.report.getvalue())["status"], "timeout")

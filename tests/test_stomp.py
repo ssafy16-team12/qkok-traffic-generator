@@ -149,3 +149,28 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         socket.receive.return_value = WSMessage(WSMsgType.CLOSE, 4401, "SESSION_EXPIRED")
         with self.assertRaises(SessionExpired):
             await anext(receive(socket))
+
+    async def test_load_tolerance_only_after_connected(self):
+        import asyncio
+        from unittest.mock import patch
+
+        from aiohttp import WSMessage, WSMsgType
+
+        from qkok_traffic_generator.live import Run
+        from qkok_traffic_generator.load_test import Stage
+
+        connected = "CONNECTED\nversion:1.2\nheart-beat:10000,10000\n\n\0"
+        for cls, expected in ((Run, 20), (Stage, 30)):
+            socket = AsyncMock()
+            socket.receive.side_effect = [
+                WSMessage(WSMsgType.TEXT, connected, None),
+                TimeoutError(),
+            ]
+            stream = receive(socket, tolerance=cls.heartbeat_tolerance)
+            with patch(
+                "qkok_traffic_generator.stomp.asyncio.timeout", wraps=asyncio.timeout
+            ) as deadline:
+                self.assertEqual((await anext(stream)).command, "CONNECTED")
+                with self.assertRaises(TimeoutError):
+                    await anext(stream)
+                self.assertEqual([call.args[0] for call in deadline.call_args_list], [10, expected])
