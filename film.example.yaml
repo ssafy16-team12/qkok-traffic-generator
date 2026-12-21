@@ -1,0 +1,75 @@
+# 각 장면의 발화량은 count / seconds입니다. speakers는 최대 발화 인원입니다.
+questions_file: scenarios/film.questions.yaml
+scale: scale.example.yaml
+refresh_seconds: 3
+chat:
+  seconds: 15
+  speakers: 20
+  count: 16
+  lines:
+    - 안녕하세요! 오늘 발표 기대하고 왔어요
+    - 저희 팀도 들어왔습니다 🙌
+    - QR 찍으면 바로 들어와지네요
+    - 와 다들 어디서 보고 계세요
+    - 저는 맨 뒷줄이요 ㅋㅋ
+    - 오 제 말도 화면에 떴어요
+    - 온라인에서도 잘 들립니다
+    - 오늘 발표 보러 옆 반에서 왔어요
+    - 앞자리도 손 흔드는 중 👋
+    - 저희 발표 때도 질문이 묻혀서 아쉬웠는데
+    - 와 저도 써 보고 싶어요
+    - 질문 올라오는 거 보이네요
+    - 발표자분 목소리 진짜 잘 들려요
+    - 방금 그 화면 메모해야겠다
+    - 부스에서도 볼 수 있으면 좋겠어요
+    - 다들 동시에 들어왔나 봐요
+questions: {seconds: 30, speakers: 40, count: 36, question_ratio: 0.66}
+answer: {seconds: 12, speakers: 15, count: 12, question_ratio: 0.5}
+encore: {seconds: 8, speakers: 10, count: 8, question_ratio: 0.5}
+# 선착순은 OPEN 확인 후 사람이 먼저 응모하도록 기다립니다.
+first: {seconds: 3, ratio: 0.5, delay_seconds: 2}
+announcement: {seconds: 3, ratio: 0.5}
+celebrate:
+  seconds: 8
+  speakers: 12
+  count: 8
+  lines:
+    - 다들 손 진짜 빠르시네요
+    - 헉 축하해요 👏
+    - 아 한발 늦었다 ㅋㅋ
+    - 저도 화면 확인해 볼게요
+    - 진짜 순식간이었어요
+    - 와 현황판 떴다
+    - 긴장해서 손에 땀이 나요
+    - 다음 기회도 있겠죠
+random:
+  seconds: 10
+  speakers: 30
+  count: 12
+  lines:
+    - 이번엔 제발 🙏
+    - 다들 행운을 빌어요
+    - 아까 너무 떨렸는데 이번엔 좀 낫네요
+    - 저도 참여해 봅니다
+    - 두근두근
+    - 누가 뽑힐지 궁금하다
+    - 옆자리랑 같이 기다리는 중
+    - 랜덤은 자신 있어요 ㅎㅎ
+    - 화면에서 눈을 못 떼겠어요
+    - 오늘 운 여기다 쓸게요
+    - 저도 아직 기대 중이에요
+    - 결과 나오면 알려 주세요!
+closing:
+  seconds: 10
+  speakers: 15
+  count: 9
+  lines:
+    - 질문 답변 감사합니다!
+    - 팀원분들 고생 많으셨어요
+    - 오늘 발표 재밌었어요
+    - 끝나고 부스 들를게요
+    - 발표 잘 들었습니다 👏
+    - 저도 팀원들한테 공유할게요
+    - 와 벌써 끝이라니
+    - 콕콕콕 팀 응원합니다
+    - 다음에도 뵐게요!

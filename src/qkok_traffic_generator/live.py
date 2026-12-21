@@ -22,6 +22,8 @@ class Run:
         self.expiry = expiry
         self.room = Room(event)
         self.sockets = {}
+        self.sessions = {}
+        self.closing = False
         self.ready = asyncio.Event()
         self.connect_lock = asyncio.Lock()
         self.next_socket = 0.0
@@ -54,6 +56,7 @@ class Run:
             async with stomp.channel(
                 session, cfg.base_url, event, headers, tolerance=self.heartbeat_tolerance
             ) as (socket, stream):
+                self.sessions[user] = session
                 listener = Listener(self.room, user)
                 async with asyncio.timeout(10):
                     while not listener.ready:
@@ -67,6 +70,8 @@ class Run:
                     self.ready.set()
                 async for frame in stream:
                     listener.handle(frame, time.monotonic())
+                    if self.closing and self.room.results.ended:
+                        return
                     if self.room.results.ended or user not in self.room.results.active:
                         raise ConnectionError("행사 종료 또는 입장 권한 상실")
                 raise ConnectionError("수신 중단")
@@ -147,6 +152,9 @@ class Run:
             if self.phase == "채팅":
                 await service.verify_visit(self.observer, self.room.event)
 
+    async def before_entry(self):
+        """촬영 일시정지 중에는 새 입장을 시작하지 않는다."""
+
     async def execute(self, items):
         cfg = self.settings
         self.check_time(
@@ -157,6 +165,7 @@ class Run:
             for index, person in enumerate(self.people):
                 if index:
                     await asyncio.sleep(1 / cfg.connections_per_second)
+                await self.before_entry()
                 tasks.append(group.create_task(self.participant(person)))
             self.phase = "구독 대기"
             async with asyncio.timeout(60):

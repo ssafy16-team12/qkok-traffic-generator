@@ -61,6 +61,11 @@ def enough_files(pid, required):
     ) + required + 128 <= int(maximum)
 
 
+def burst_offset(at):
+    """3초 선착순 기준 12개 묶음으로 나눈다."""
+    return int(at * 4) / 4
+
+
 class Stage(Run):
     # 10초 주기 브로커의 두 번째 검사 시각 직후까지 수신 여유를 둔다.
     heartbeat_tolerance = 3
@@ -95,7 +100,7 @@ class Stage(Run):
         burst = duration == 3
         slot = 0.25 if burst else duration / len(items)
         for item in items:
-            due = self.window + (int(item.at * 4) / 4 if burst else item.at)
+            due = self.window + (burst_offset(item.at) if burst else item.at)
             delay = due - time.monotonic()
             if delay > 0:
                 await asyncio.sleep(delay)
