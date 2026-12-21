@@ -48,3 +48,10 @@ film-*.json
 # Go 로컬 부하 실행 파일
 /loadgo/loadgo
 /loadgo/qkok-go-worker
+
+# 동시 녹화 및 후편집 산출물
+film-takes/
+*.mkv
+*.mp4
+timeline.jsonl
+record.json
