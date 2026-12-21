@@ -90,14 +90,23 @@ class Film(Stage):
                 async with self.question_lock:
                     await self.questions.refresh()
 
+    engine = "python"
+
+    def stats(self):
+        return self.room.results.report()
+
+    async def refresh_stats(self):
+        return self.stats()
+
     def progress(self):
         now = time.monotonic()
-        stats = self.room.results.report()
+        stats = self.stats()
         ai = self.questions.report()
         ttl = max(0, int(self.expiry - time.time()))
         rates = (stats["sent"] - self.prev_sent) / max(0.001, now - self.last_display)
         self.prev_sent, self.last_display = stats["sent"], now
-        usage = self.resources.report()["processes"]["generator"]
+        processes = self.resources.report()["processes"]
+        usage = processes.get("worker", processes["generator"])
         state = (
             "정지"
             if self.control.paused is not None
@@ -105,14 +114,15 @@ class Film(Stage):
             if self.control.waiting
             else self.phase
         )
+        sockets = f"WS {len(self.sessions)}" if self.engine == "python" else "Go"
         print(
             f"[혼합 실측 +{int(now - self.started)}초] {self.scene} · {state} | 로그인 {ttl}초"
             f"{' ⚠ 장면을 마치고 재발급하세요' if ttl <= 120 else ''}\n"
-            f"목표 {len(self.people)} 입장 {self.joined} WS {len(self.sessions)} 구독 {stats['approved']} | "
+            f"목표 {len(self.people)} 입장 {self.joined} {sockets} 구독 {stats['approved']} | "
             f"가상 {stats['sent']} ({rates:.1f}건/s) 접수 {stats['accepted']} 거절 {sum(stats['rejected'].values())} 미확인 {stats['unconfirmed']} | 외부 {stats['external']}건\n"
             f"가상 수신 {stats['received']} 미도착 {stats['missing']} 중복 {stats['duplicates']} 역순 {stats['out_of_order']} | "
             f"p50/95/99 ms 접수 {percentiles(stats['ack_ms'])} 전원 {percentiles(stats['all_ms'])} 발화 지연 {percentiles(distribution(self.send_lags))}\n"
-            f"생성기 평균 CPU {usage['mean_cpu_cores']}코어 최대 RSS {usage['peak_rss_mib']}MiB | "
+            f"{self.engine} 평균 CPU {usage['mean_cpu_cores']}코어 최대 RSS {usage['peak_rss_mib']}MiB | "
             f"질문 편입 {ai['grouped']}/{ai['tracked']} 미노출 {ai['unseen']} 대기·실패 미구분 {ai['pending_or_failed']} | {self.prizes.status}"
             + (f"\n{self.control.cue} [n 다음]" if self.control.waiting else ""),
             flush=True,
@@ -132,7 +142,6 @@ class Film(Stage):
 
     async def speak(self, segment, step, kind=None, on_start=None):
         ctl = self.control
-        stats = self.room.results
         step.update(planned=len(segment.messages), sent=0, missed=0)
         # 다음 장면 시작 직후에도 직전 발화자의 제한을 지킨다.
         if self.last_send:
@@ -157,7 +166,9 @@ class Film(Stage):
             return
         start = ctl.now()
         slot = 0.25 if kind == "first" else segment.seconds / len(segment.messages)
-        for i, item in enumerate(segment.messages):
+        i = 0
+        while i < len(segment.messages):
+            item = segment.messages[i]
             due = start + item.at
             await ctl.until(due)
             if kind and generation != ctl.generation:
@@ -165,20 +176,29 @@ class Film(Stage):
                     step["skipped_closed"] = len(segment.messages) - i
                     return
                 generation = ctl.generation
+            end = i + 1
+            if kind == "first" and self.engine == "go":
+                while end < len(segment.messages) and segment.messages[end].at == item.at:
+                    end += 1
+            await self.dispatch(segment.messages[i:end], due, slot, step, kind == "first")
+            i = end
+        await ctl.until(start + segment.seconds)
+
+    async def dispatch(self, items, due, slot, step, burst):
+        for item in items:
             user = self.people[item.participant - 1].user_id
             now = time.monotonic()
-            lag = ctl.now() - due
+            lag = self.control.now() - due
             if lag >= slot or now - self.last_send.get(user, -10) < 1.3:
                 step["missed"] += 1
                 continue
             self.check_time(5)
             self.send_lags.append(lag)
             self.last_send[user] = now
-            key = await stats.send(partial(self.send, user), user, item.text, now)
+            key = await self.room.results.send(partial(self.send, user), user, item.text, now)
             step["sent"] += 1
             if item.question_id:
                 self.question_keys[key] = (item.question_id, user, item.text, now)
-        await ctl.until(start + segment.seconds)
 
     async def announce(self, kind):
         print(
@@ -216,8 +236,8 @@ class Film(Stage):
 
     async def settle(self):
         # 방 전파와 개인 응답은 서로 다른 순서로 도착할 수 있다.
-        deadline = time.monotonic() + 3
-        while failures(self.room.results.report()):
+        deadline = time.monotonic() + (15 if self.engine == "go" else 3)
+        while failures(await self.refresh_stats()):
             if time.monotonic() >= deadline:
                 raise ConnectionError("가상 채팅 대조 실패")
             await asyncio.sleep(0.2)
@@ -272,7 +292,7 @@ class Film(Stage):
 
     def report_film(self, reason):
         self.register_questions()
-        stats = self.room.results.report()
+        stats = self.stats()
         if not reason:
             if failures(stats) or any(
                 stats[k]
@@ -287,6 +307,7 @@ class Film(Stage):
                 reason = "observation_error"
         return {
             "mode": "mixed_film",
+            "engine": self.engine,
             "status": reason or "finished",
             "elapsed_s": round(time.monotonic() - self.started, 2),
             "target": len(self.people),
@@ -314,8 +335,10 @@ async def capture(film, selected, stream):
         async with asyncio.TaskGroup() as group:
             tasks = [
                 group.create_task(coro())
-                for coro in (film.control.listen, film.sample, film.poll_questions, film.watch_room)
+                for coro in (film.control.listen, film.sample, film.poll_questions)
             ]
+            if film.engine == "python":
+                tasks.append(group.create_task(film.watch_room()))
             await film.execute(selected)
             for task in tasks:
                 task.cancel()
@@ -343,12 +366,19 @@ async def capture(film, selected, stream):
 
 
 def build(args):
-    cfg, scenario, _ = config.load(args.config)
-    if cfg.base_url != "https://localhost:58443" or cfg.participant_count > 1000:
+    go = getattr(args, "engine", "python") == "go"
+    cfg, scenario, _ = config.load(args.config, connection_limit=100 if go else 10)
+    if cfg.base_url != "https://localhost:58443" or (not go and cfg.participant_count > 1000):
         raise ValueError
     selected = tuple(args.scene or ORDER)
     if len(set(selected)) != len(selected) or ("closing" in selected and selected[-1] != "closing"):
         raise ValueError
+    if (
+        cfg.participant_count > 1000
+        and "clusters" in selected
+        and "questions" not in selected[: selected.index("clusters")]
+    ):
+        raise ValueError("대규모 질문 조회는 같은 회차에서 질문을 먼저 전송하세요.")
     ids = {"first": args.first_id, "random": args.random_id}
     for name, gid in ids.items():
         required = name in selected or (name == "first" and "announcement" in selected)
@@ -356,7 +386,7 @@ def build(args):
             raise ValueError
     if args.first_id and args.first_id == args.random_id:
         raise ValueError
-    if not enough_files(os.getpid(), cfg.participant_count * 2):
+    if not enough_files(os.getpid(), cfg.participant_count * (1 if go else 2)):
         raise ValueError
     pids = {
         k.removesuffix("_pid"): v
@@ -369,8 +399,21 @@ def build(args):
         raise ValueError
     batch = read_batch(Path.home() / ".qkok-demo-cookies.tsv", cfg)
     spec = load_script(args.script)
-    film = Film(cfg, batch, args.script, spec, Resources(pids), ids)
-    film.segments, film.reads = prepare(args.script, spec, cfg, scenario, film.questions, selected)
+    cls = Film
+    if go:
+        from .film_go import GoFilm
+
+        cls = GoFilm
+    film = cls(cfg, batch, args.script, spec, Resources(pids), ids)
+    film.segments, film.reads = prepare(
+        args.script, spec, cfg, scenario, film.questions, selected, go=go
+    )
+    if (
+        cfg.participant_count > 1000
+        and "clusters" in selected
+        and not any(m.question_id for m in film.segments["questions"].messages)
+    ):
+        raise ValueError
     minimum = sum(
         seg.seconds + seg.delay for name, seg in film.segments.items() if name in selected
     )
@@ -395,6 +438,7 @@ def main():
         description="로컬 큐콕 혼합 촬영 (기본 전체 장면)", allow_abbrev=False
     )
     parser.add_argument("-c", "--config", type=Path, required=True)
+    parser.add_argument("--engine", choices=("python", "go"), default="python")
     parser.add_argument("--script", type=Path, default=Path("film.example.yaml"))
     parser.add_argument(
         "--scene", choices=ORDER, action="append", help="선택한 장면만 지정 순서로 실행 (반복 지정)"
