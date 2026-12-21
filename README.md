@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 혼합 촬영 | `qkok-film` | 로컬 실접속, 장면별 조작, 외부 계정 구분, 실제 API 관측 |
 | 단일 채팅 시간표 | `qkok-traffic live` | 실제 입장과 채팅, 고정 시간표 |
-| 엄격한 성능 시험 | `qkok-load` | GMS를 끈 별도 환경, 다른 사용자 없는 방 |
+| 엄격한 성능 시험 | `qkok-load` 또는 [`qkok-load --engine go`](docs/load/go.md) | GMS를 끈 별도 환경, 다른 사용자 없는 방 |
 | 오프라인 연습 | `qkok-show` | 계획과 진행자 대기, 전송 없음 |
 
 `preview`, `rehearse`, `ramp`, `qkok-show`는 계속 오프라인입니다. [처음 설치하기](#시작하기) · [AWS 없이 로컬 서버 연결하기](tools/local/README.md) · [로그인 일괄 발급](tools/issuer/README.md)
@@ -153,7 +153,7 @@ qkok-traffic preview --profile announcement --stage 6 --rooms 2
 
 [실측 결과와 재현 절차](docs/load/README.md)에서 평시 5,000명과 버스트 1,000명의 성공·미달 회차를 함께 확인할 수 있습니다.
 
-Linux에서 `python -m pip install -e .`로 명령을 갱신한 뒤 [같은 컴퓨터에 큐콕을 준비](tools/local/README.md)합니다. GMS를 끄고 격리된 LIVE 행사 한 곳을 비워 두세요. 실제 참여 기록과 채팅이 남습니다. 다른 방·외부 서버로 전달하는 프록시를 사용하지 마세요.
+기본 실행기는 Python입니다. 대규모 실험은 [Go 선택 설치·비교 안내](docs/load/go.md)를 참고하세요. Linux에서 `python -m pip install -e .`로 명령을 갱신한 뒤 [같은 컴퓨터에 큐콕을 준비](tools/local/README.md)합니다. GMS를 끄고 격리된 LIVE 행사 한 곳을 비워 두세요. 실제 참여 기록과 채팅이 남습니다. 다른 방·외부 서버로 전달하는 프록시를 사용하지 마세요.
 
 1. [서버 도구](tools/issuer/README.md)로 필요한 최대 인원만큼 시연 로그인을 발급하고 전용 계정의 홈에 둡니다. 개인키는 서버에만 둡니다. `config.local.yaml`에 발급 출처와 같은 `https://localhost:58443`, 실제 참여 코드, 파일 전체 인원(`participant_count`)을 넣습니다. TLS 인증서를 신뢰하도록 설정합니다. localhost는 127.0.0.1로 고정됩니다.
 2. [규모 설정](scale.example.yaml)을 확인합니다. 한 방에서 단계마다 앞 N명의 쿠키로 본인 확인, 행사 입장, WebSocket 연결과 구독을 새로 합니다. 입장과 소켓 연결의 시작 속도는 각각 초당 최대 100명입니다. 인원 증가 시 15분 로그인 수명과 파일 디스크립터를 먼저 확인하세요.

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from aiohttp.abc import AbstractResolver
 
-from . import config, scale
+from . import config, go_load, scale
 from .live import Run
 from .measure import StageResults, distribution
 from .resources import Resources
@@ -64,6 +64,18 @@ def enough_files(pid, required):
 def burst_offset(at):
     """3초 선착순 기준 12개 묶음으로 나눈다."""
     return int(at * 4) / 4
+
+
+def verdict(data, participants, expected, reason):
+    if reason:
+        return reason
+    if data["approved"] != participants or data["sent"] != expected:
+        return "missed_window"
+    if data["accepted"] != expected or data["missing"] or data["unmatched_sequences"]:
+        return "incomplete"
+    if data["duplicates"] or data["out_of_order"]:
+        return "delivery_order"
+    return "passed"
 
 
 class Stage(Run):
@@ -119,13 +131,7 @@ class Stage(Run):
         metrics = self.room.results
         data = metrics.report()
         window = self.window
-        if not reason:
-            if data["approved"] != len(self.people) or data["sent"] != expected:
-                reason = "missed_window"
-            elif data["accepted"] != expected or data["missing"] or data["unmatched_sequences"]:
-                reason = "incomplete"
-            elif data["duplicates"] or data["out_of_order"]:
-                reason = "delivery_order"
+        reason = verdict(data, len(self.people), expected, reason)
         last = max(
             (metrics.last[seq] for seq in metrics.accepted if seq in metrics.last), default=None
         )
@@ -151,11 +157,11 @@ class Stage(Run):
             else None,
             **data,
             **self.resources.report(),
-            "status": reason or "passed",
+            "status": reason,
         }
 
 
-async def run_stages(settings, spec, last, profile, batch, pids, stream):
+async def run_stages(settings, spec, last, profile, batch, pids, stream, *, binary=None):
     event, people, expiry = batch
     for index in range(spec.stage, last + 1):
         step = replace(spec, stage=index)
@@ -171,12 +177,27 @@ async def run_stages(settings, spec, last, profile, batch, pids, stream):
         stage = Stage(cfg, event, people[: step.people], expiry, Resources(pids))
         print(f"로컬 {index}단계 | {step.people}명 | {expected}건/{seconds}초", flush=True)
         reason = "interrupted"
+        row = None
         try:
             stage.resources.sample()
             if not enough_files(os.getpid(), step.people) or (
                 "proxy" in pids and not enough_files(pids["proxy"], step.people * 2)
             ):
                 reason = "file_limit"
+            elif binary:
+                row = {
+                    "engine": "go",
+                    "stage": index,
+                    "profile": profile,
+                    "participants": step.people,
+                    "connection_rate": spec.connections_per_second,
+                    "window_s": seconds,
+                    "batch_ms": 250 if profile == "first-come" else None,
+                    "planned": expected,
+                }
+                await go_load.launch(row, cfg, (event, stage.people, expiry), actions, pids, binary)
+                status = row.pop("status")
+                reason = verdict(row, step.people, expected, "" if status == "done" else status)
             else:
                 async with asyncio.TaskGroup() as group:
                     sampler = group.create_task(stage.sample())
@@ -193,10 +214,14 @@ async def run_stages(settings, spec, last, profile, batch, pids, stream):
                     reason = label
                     break
         finally:
-            row = stage.report(index, profile, expected, reason)
+            if row is None:
+                row = stage.report(index, profile, expected, reason)
+                row["engine"] = "go" if binary else "python"
+            else:
+                row["status"] = reason
             print(json.dumps(row, ensure_ascii=False), file=stream, flush=True)
             print(
-                f"{row['status']} | 승인 {row['approved']} | 발화 {row['sent']} | 접수 {row['accepted']} | 수신 {row['received']} | 미수신 {row['missing']}",
+                f"{row['status']} | 승인 {row.get('approved', '-')} | 발화 {row.get('sent', '-')} | 접수 {row.get('accepted', '-')} | 수신 {row.get('received', '-')} | 미수신 {row.get('missing', '-')}",
                 flush=True,
             )
         if row["status"] != "passed":
@@ -209,6 +234,7 @@ async def run_stages(settings, spec, last, profile, batch, pids, stream):
 def main():
     parser = argparse.ArgumentParser(description="격리된 로컬 큐콕 실부하", allow_abbrev=False)
     parser.add_argument("-c", "--config", type=Path, required=True)
+    parser.add_argument("--engine", choices=("python", "go"), default="python")
     parser.add_argument("--scale", type=Path, default=Path("scale.example.yaml"))
     parser.add_argument("--stage", type=int, required=True)
     parser.add_argument("--to-stage", type=int)
@@ -217,6 +243,12 @@ def main():
     for name in ("api", "chat", "persister", "classifier", "proxy"):
         parser.add_argument(f"--{name}-pid", type=int)
     args = parser.parse_args()
+    binary = None
+    if args.engine == "go":
+        try:
+            binary = go_load.executable()
+        except ValueError:
+            parser.error("가상환경 bin에 qkok-go-worker를 먼저 빌드하세요.")
     try:
         cfg, _, _ = config.load(args.config)
         spec = scale.load_scale(args.scale, args.stage, None)
@@ -237,7 +269,9 @@ def main():
         with os.fdopen(
             os.open(args.report, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8"
         ) as stream:
-            return asyncio.run(run_stages(cfg, spec, last, args.profile, batch, pids, stream))
+            return asyncio.run(
+                run_stages(cfg, spec, last, args.profile, batch, pids, stream, binary=binary)
+            )
     except KeyboardInterrupt:
         return 130
     except (ValueError, OSError, OverflowError, AttributeError):
