@@ -6,9 +6,10 @@ build-backend = "setuptools.build_meta"
 name = "qkok-traffic-generator"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["aiohttp>=3.12,<4", "PyYAML>=6,<7", "Pillow>=11,<13", "psycopg[binary]>=3.2,<4", "boto3>=1.36,<2"]
+dependencies = ["aiohttp>=3.12,<4", "PyYAML>=6,<7", "Pillow>=11,<13", "psycopg[binary]>=3.2,<4", "boto3>=1.36,<2", "minio==7.2.20"]
 
 [project.scripts]
+qkok-demo = "qkok_traffic_generator.demo:cli"
 qkok-film = "qkok_traffic_generator.film:main"
 qkok-load = "qkok_traffic_generator.load_test:main"
 qkok-lan = "qkok_traffic_generator.lan_server:main"

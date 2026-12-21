@@ -48,3 +48,9 @@ film-*.json
 # Go 로컬 부하 실행 파일
 /loadgo/loadgo
 /loadgo/qkok-go-worker
+
+# 시연 환경과 역할별 로그
+.qkok-demo/
+settings.env
+storage.json
+*.log
