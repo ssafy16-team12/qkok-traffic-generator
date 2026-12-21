@@ -24,11 +24,12 @@ type action struct {
 }
 
 type plan struct {
-	Origin, JoinCode, Profile string
-	Event, Expiry             int64
-	Rate                      float64
-	People                    []person
-	Actions                   []action
+	Mode, ServerIP, Certificate string
+	Origin, JoinCode, Profile   string
+	Event, Expiry               int64
+	Rate                        float64
+	People                      []person
+	Actions                     []action
 }
 
 var (

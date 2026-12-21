@@ -1,4 +1,4 @@
-"""로컬 전용 Go 부하 실행기를 시작하고, 종료 전까지 자원을 표본 조사한다."""
+"""로컬·LAN Go 부하 실행기를 시작하고, 종료 전까지 자원을 표본 조사한다."""
 
 import asyncio
 import json
@@ -10,12 +10,15 @@ from pathlib import Path
 from .resources import Resources
 
 
-def payload(settings, profile, batch, actions):
+def payload(settings, profile, batch, actions, target=None):
     event, people, expiry = batch
     # 명령 인자·환경 변수·임시 파일을 거치지 않고 자식에게 한 단계만 전달한다.
     return (
         json.dumps(
             {
+                "Mode": "lan" if target else "local",
+                "ServerIP": target.ip if target else "",
+                "Certificate": target.certificate if target else "",
                 "Origin": settings.base_url,
                 "JoinCode": settings.join_code,
                 "Event": event,
@@ -57,20 +60,20 @@ async def measure(worker, resources, data):
         return result
 
 
-async def launch(row, settings, batch, actions, pids, binary):
+async def launch(row, settings, batch, actions, pids, binary, target=None):
     env = {k: os.environ[k] for k in ("SSL_CERT_FILE", "SSL_CERT_DIR") if k in os.environ}
     worker = await asyncio.create_subprocess_exec(
         binary,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
-        env=env,
+        env={} if target else env,
     )
     resources = None
     try:
         resources = Resources({**pids, "worker": worker.pid})
         resources.sample()
-        data = payload(settings, row["profile"], batch, actions)
+        data = payload(settings, row["profile"], batch, actions, target)
         try:
             result = await measure(worker, resources, data)
         except (ValueError, KeyError):

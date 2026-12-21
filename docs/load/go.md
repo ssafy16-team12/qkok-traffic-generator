@@ -18,7 +18,7 @@ qkok-load --help
 
 ## 실험 순서
 
-1. [로컬 서비스](../../tools/local/README.md)와 [일괄 발급](../../tools/issuer/README.md)을 준비합니다. GMS·외부 전송을 끈 격리된 LIVE 행사 한 곳을 사용합니다. 호스트와 일반 참여자도 채팅을 보내지 않도록 합니다. 같은 컴퓨터의 `https://localhost:포트`만 허용하며 서버 인증서 검증이 필수입니다. 로컬 CA를 쓴다면 `SSL_CERT_FILE`에 공개 CA 인증서 경로를 설정하세요.
+1. [로컬 서비스](../../tools/local/README.md)와 [일괄 발급](../../tools/issuer/README.md)을 준비합니다. GMS·외부 전송을 끈 격리된 LIVE 행사 한 곳을 사용합니다. 호스트와 일반 참여자도 채팅을 보내지 않도록 합니다. 기본 로컬 모드는 같은 컴퓨터의 `https://localhost:포트`만 허용하며 서버 인증서 검증이 필수입니다. 로컬 CA를 쓴다면 `SSL_CERT_FILE`에 공개 CA 인증서 경로를 설정하세요.
 2. [설정과 판정 기준](../../README.md)을 확인합니다. `participant_count`는 발급 파일 전체 인원과 일치해야 합니다. [단계 설정](../../scale.example.yaml)의 기본 순서는 100, 500, 1,000, 2,500, 5,000, 7,500, 10,000명입니다. 단계마다 앞 N명이 입장합니다. 단기 로그인 수명 안에 준비·발화·추가 수신을 마칠 수 있게 구간을 나누고 필요하면 서버에서 다시 발급하세요.
 3. 아래 명령은 각각 실제 참여 기록과 채팅을 남깁니다. 한 번에 하나씩 실행하고 새 보고서 이름을 쓰세요. 같은 단계에서 Python과 비교하려면 `--engine python`으로 바꾸고 같은 시드·서버·프록시·관측 PID를 유지합니다. CPU와 메모리가 회복되고 이전 단계 저장이 완료됐는지 확인하세요.
 
@@ -37,3 +37,15 @@ qkok-load --engine go -c config.local.yaml --profile first-come --stage 1 --to-s
 - 단일 프록시는 `--proxy-pid`로 양방향 소켓 여유를 확인합니다. 여러 워커에 분산된 경우 워커별 열린 FD 수와 한도, 서비스 연결 한도, 임시 포트 여유를 따로 확인합니다. 1만 명이면 프록시 전체 소켓은 최소 2만 개와 추가 REST 연결이 필요합니다. Linux cgroup v2 한도가 있으면 사용률 85%에서 중단합니다.
 - `processes.generator`는 Python 프로세스입니다. Go 선택 시 `processes.worker`가 추가됩니다. 평균 CPU 코어 수는 두 값을 더합니다. 각각의 RSS 최댓값은 관측 시점이 다를 수 있어 합은 상한 추정치입니다. Python 전용 `loop_lag_ms`와 `tail_ms`는 Go에서 생략합니다. `all_ms.n`은 전원 수신이 확인된 채팅 수이며 누락 시 p95만으로 비교할 수 없습니다.
 - 두 방식은 같은 발화자·문장·슬롯을 사용합니다. Go는 쿠키를 요청 단위로 분리하고 REST 연결 풀을 공유합니다. Python은 참여자별 HTTP 세션을 유지합니다. 한 장비의 결과에는 연결 재사용·클라이언트 처리·서버 스케줄링 영향이 모두 들어갑니다.
+
+## 두 컴퓨터로 분리할 때
+
+기본값은 `--mode local`입니다. 서버와 생성기를 분리할 때만 생성기에서 아래와 같이 실행합니다. `--engine python`에도 같은 옵션이 적용됩니다. 사설망에서 사용을 승인한 시험 서버만 지정하세요.
+
+```bash
+qkok-load -c config.local.yaml --engine go --mode lan \
+  --server-ip 192.168.50.10 --lan-cert "$HOME/qkok-load.crt" \
+  --stage 1 --profile first-come --report lan-go-1.jsonl
+```
+
+YAML의 `base_url`, 발급 파일의 출처와 서버의 허용 Origin은 모두 `https://qkok-load.test:58443`입니다. LAN에서는 단일 사설 IPv4에 직접 연결하고 서버가 전달한 공개 인증서 한 장과 호스트 이름을 검증합니다. DNS와 시스템 프록시, 로컬 모드의 인증서 환경변수에 의존하지 않습니다. 서버 PID 옵션은 허용하지 않습니다. 보고서의 `mode`가 `lan`이면 프로세스와 cgroup은 생성기 기준이며 `loopback_tx_bytes`는 생략합니다.
