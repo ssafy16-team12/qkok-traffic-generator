@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = ["aiohttp>=3.12,<4", "PyYAML>=6,<7", "Pillow>=11,<13", "psycopg[binary]>=3.2,<4", "boto3>=1.36,<2"]
 
 [project.scripts]
+qkok-load = "qkok_traffic_generator.load_test:main"
 qkok-traffic = "qkok_traffic_generator.cli:main"
 qkok-check = "qkok_traffic_generator.verification:main"
 qkok-session = "qkok_traffic_generator.session_check:main"
