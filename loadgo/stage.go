@@ -55,7 +55,7 @@ func (s *stage) participant(ctx context.Context, i int) string {
 	if s.reserve(ctx) != nil {
 		return "cancelled"
 	}
-	conn, err := openSocket(ctx, s.Origin, s.Event, v.Token, csrf)
+	conn, err := openSocket(ctx, s.api.endpoint, s.Event, v.Token, csrf)
 	if err != nil {
 		return "connect"
 	}
@@ -199,7 +199,7 @@ func execute(parent context.Context, p *plan, progress func([]int)) map[string]a
 	if err := p.validate(); err != nil {
 		return map[string]any{"status": err.Error()}
 	}
-	client, err := newAPI(p.Origin)
+	client, err := newAPI(p)
 	if err != nil {
 		return map[string]any{"status": "invalid_origin"}
 	}

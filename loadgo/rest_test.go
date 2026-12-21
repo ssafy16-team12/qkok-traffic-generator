@@ -37,7 +37,7 @@ func restFixture(t *testing.T, handler http.HandlerFunc) *api {
 	s.EnableHTTP2 = true
 	s.StartTLS()
 	t.Cleanup(s.Close)
-	a, err := newAPI(strings.Replace(s.URL, "127.0.0.1", "localhost", 1))
+	a, err := newAPI(&plan{Origin: strings.Replace(s.URL, "127.0.0.1", "localhost", 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +47,7 @@ func restFixture(t *testing.T, handler http.HandlerFunc) *api {
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(s.Certificate())
+	a.roots = pool
 	transport.TLSClientConfig = &tls.Config{RootCAs: pool}
 	t.Cleanup(a.close)
 	return a
@@ -121,7 +122,7 @@ func TestRESTRejectsUnsafeInputs(t *testing.T) {
 		"https://localhost:65536", "https://localhost:00001", "https://localhost:1/",
 		"https://localhost:443@elsewhere", "https://localhost:123?a=1",
 	} {
-		if _, err := newAPI(origin); err == nil {
+		if _, err := newAPI(&plan{Origin: origin}); err == nil {
 			t.Error("출처 오류 무시")
 		}
 	}

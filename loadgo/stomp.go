@@ -5,12 +5,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -46,17 +44,8 @@ type socket struct {
 	input  *bufio.Reader
 }
 
-func openSocket(ctx context.Context, origin string, event int64, token, csrf string) (*socket, error) {
-	return dialSTOMP(ctx, origin, event, token, csrf, nil)
-}
-
-// 테스트는 전용 인증서를 신뢰한다. 실행 시에는 시스템 신뢰 저장소만 사용한다.
-func dialSTOMP(ctx context.Context, origin string, event int64, token, csrf string, roots *x509.CertPool) (*socket, error) {
-	match := restOrigin.FindStringSubmatch(origin)
-	if match == nil || event <= 0 || !tokenPattern.MatchString(token) || !restCSRF.MatchString(csrf) {
-		return nil, errSocket
-	}
-	if _, err := strconv.ParseUint(match[1], 10, 16); err != nil {
+func openSocket(ctx context.Context, target endpoint, event int64, token, csrf string) (*socket, error) {
+	if event <= 0 || !tokenPattern.MatchString(token) || !restCSRF.MatchString(csrf) {
 		return nil, errSocket
 	}
 	dialer := websocket.Dialer{
@@ -65,14 +54,12 @@ func dialSTOMP(ctx context.Context, origin string, event int64, token, csrf stri
 		ReadBufferSize:   1024,
 		WriteBufferSize:  1024,
 		WriteBufferPool:  &wsWrites,
-		TLSClientConfig:  &tls.Config{RootCAs: roots, ServerName: "localhost", MinVersion: tls.VersionTLS12},
-		NetDialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "tcp4", "127.0.0.1:"+match[1])
-		},
+		TLSClientConfig:  &tls.Config{RootCAs: target.roots, ServerName: target.host, MinVersion: tls.VersionTLS12},
+		NetDialContext:   target.dial,
 	}
-	host := "localhost:" + match[1]
+	host := target.authority
 	headers := http.Header{
-		"Origin": {origin},
+		"Origin": {target.origin},
 		"Cookie": {restLoginCookie + "=" + token + "; " + restCSRFCookie + "=" + csrf},
 	}
 	ws, response, err := dialer.DialContext(ctx, "wss://"+host+"/ws", headers)

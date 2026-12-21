@@ -67,8 +67,7 @@ func stompFixture(t *testing.T, reply string, after func(*websocket.Conn)) *api 
 
 func fixtureSocket(t *testing.T, a *api) (*socket, error) {
 	t.Helper()
-	roots := a.client.Transport.(*http.Transport).TLSClientConfig.RootCAs
-	return dialSTOMP(t.Context(), a.origin, 8, "test.jwt.value", "mock_csrf", roots)
+	return openSocket(t.Context(), a.endpoint, 8, "test.jwt.value", "mock_csrf")
 }
 
 func TestSTOMPTLSAndFrames(t *testing.T) {
@@ -201,13 +200,12 @@ func TestSTOMPRejectsHandshake(t *testing.T) {
 		t.Fatal("리다이렉트 허용 또는 오류 노출")
 	}
 	for _, origin := range []string{"http://localhost:443", "https://localhost:65536", "https://localhost:58443@localhost:58443", "https://localhost:58443/other"} {
-		if _, err := openSocket(t.Context(), origin, 8, "test.jwt.value", "mock_csrf"); err != errSocket {
+		if _, err := (&plan{Origin: origin}).target(); err == nil {
 			t.Fatal("허용하지 않은 대상")
 		}
 	}
 	for _, bad := range [][2]string{{"a.b.c; bogus=x", "csrf"}, {"a.b.c", "csrf\nfoo"}} {
-		roots := redirect.client.Transport.(*http.Transport).TLSClientConfig.RootCAs
-		if _, err := dialSTOMP(t.Context(), redirect.origin, 8, bad[0], bad[1], roots); err != errSocket || requests.Load() != 1 {
+		if _, err := openSocket(t.Context(), redirect.endpoint, 8, bad[0], bad[1]); err != errSocket || requests.Load() != 1 {
 			t.Fatal("인증 입력 오류 미차단")
 		}
 	}

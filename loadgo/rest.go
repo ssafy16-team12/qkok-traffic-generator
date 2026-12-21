@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -20,40 +20,32 @@ const (
 )
 
 var (
-	restOrigin = regexp.MustCompile(`^https://localhost:([1-9][0-9]{0,4})$`)
-	restCSRF   = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,256}$`)
+	restCSRF = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,256}$`)
 )
 
 // 연결 풀만 공유한다. 쿠키 저장소를 두지 않고 요청마다 해당 참여자의 값만 넣는다.
 type api struct {
-	origin string
+	endpoint
 	client *http.Client
 }
 
-func newAPI(origin string) (*api, error) {
-	parts := restOrigin.FindStringSubmatch(origin)
-	if parts == nil {
-		return nil, errors.New("로컬 HTTPS 출처를 확인하세요")
+func newAPI(p *plan) (*api, error) {
+	target, err := p.target()
+	if err != nil {
+		return nil, err
 	}
-	if _, err := strconv.ParseUint(parts[1], 10, 16); err != nil {
-		return nil, errors.New("로컬 포트 범위를 확인하세요")
-	}
-	dialer := net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{
-		// DNS와 시스템 프록시를 거치지 않는다. TLS 검증 대상은 여전히 localhost다.
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if addr != "localhost:"+parts[1] {
-				return nil, errors.New("허용되지 않은 연결 대상")
-			}
-			return dialer.DialContext(ctx, "tcp4", "127.0.0.1:"+parts[1])
-		},
+		DialContext:         target.dial,
 		ForceAttemptHTTP2:   true,
 		MaxConnsPerHost:     32,
 		MaxIdleConnsPerHost: 32,
 		IdleConnTimeout:     30 * time.Second,
 		TLSHandshakeTimeout: 5 * time.Second,
 	}
-	return &api{origin: origin, client: &http.Client{
+	if target.roots != nil {
+		transport.TLSClientConfig = &tls.Config{RootCAs: target.roots, ServerName: target.host, MinVersion: tls.VersionTLS12}
+	}
+	return &api{endpoint: target, client: &http.Client{
 		Transport: transport, Timeout: 10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
