@@ -11,6 +11,7 @@ dependencies = ["aiohttp>=3.12,<4", "PyYAML>=6,<7", "Pillow>=11,<13", "psycopg[b
 [project.scripts]
 qkok-film = "qkok_traffic_generator.film:main"
 qkok-load = "qkok_traffic_generator.load_test:main"
+qkok-lan = "qkok_traffic_generator.lan_server:main"
 qkok-traffic = "qkok_traffic_generator.cli:main"
 qkok-check = "qkok_traffic_generator.verification:main"
 qkok-session = "qkok_traffic_generator.session_check:main"
@@ -20,3 +21,6 @@ qkok-show = "qkok_traffic_generator.show:main"
 
 [tool.ruff]
 line-length = 100
+
+[tool.setuptools.package-data]
+qkok_traffic_generator = ["nginx-lan.conf"]
