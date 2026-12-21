@@ -62,10 +62,14 @@ def enough_files(pid, required):
 
 
 class Stage(Run):
+    # 10초 주기 브로커의 두 번째 검사 시각 직후까지 수신 여유를 둔다.
+    heartbeat_tolerance = 3
+
     def __init__(self, settings, event, people, expiry, resources):
         super().__init__(settings, event, people, expiry)
         self.resolver = Loopback()
         self.room.results = StageResults()
+        self.room.batches = {}
         self.resources = resources
         self.started = time.monotonic()
         self.window = None

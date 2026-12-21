@@ -27,6 +27,9 @@ class Room:
     # 개인 응답과 여러 소켓의 배치 도착 순서가 다를 수 있다.
     content: dict[int, tuple[int, str, str]] = field(default_factory=dict, repr=False)
 
+    # 실부하에서만 사용한다. 같은 방에서 검증한 완전히 동일한 본문에 한정한다.
+    batches: dict[bytes, tuple[int, ...]] | None = field(default=None, repr=False)
+
     def match(self, seq, user, text, accepted_at):
         entry = user, text, timestamp(accepted_at)
         if self.content.setdefault(seq, entry) != entry:
@@ -44,16 +47,24 @@ class Listener:
     def handle(self, frame: Frame, now: float):
         if frame.command != "MESSAGE":
             raise ValueError("예상하지 않은 STOMP 명령")
+        channel = frame.headers.get("subscription")
+        cache = self.room.batches
+        if channel == "room" and cache is not None and frame.body in cache:
+            self.observe_batch(cache[frame.body])
+            return
         data = json.loads(frame.body.decode())
         if not isinstance(data, dict) or not isinstance(data.get("type"), str):
             raise ValueError("큐콕 이벤트 형식 오류")  # noqa: TRY004
         if "roomId" in data and number(data["roomId"]) != self.room.event:
             raise ValueError("다른 행사의 이벤트")
-        channel = frame.headers.get("subscription")
         if channel == "ack":
             self.personal(data, now)
         elif channel == "room":
-            self.broadcast(data)
+            sequences = self.broadcast(data)
+            if sequences and cache is not None:
+                if len(cache) >= 16:
+                    del cache[next(iter(cache))]
+                cache[frame.body] = sequences
         else:
             raise ValueError("알 수 없는 구독")
 
@@ -113,13 +124,20 @@ class Listener:
         items = data.get("items")
         if not isinstance(items, list) or not 1 <= len(items) <= 500:
             raise ValueError("채팅 배치 크기 오류")
+        sequences = []
         for item in items:
             if not isinstance(item, dict) or not isinstance(item.get("text"), str):
                 raise ValueError("배치 항목 오류")  # noqa: TRY004
             seq = number(item.get("seq"))
             self.room.match(seq, number(item.get("userId")), item["text"], item.get("acceptedAt"))
+            sequences.append(seq)
+        self.observe_batch(sequences)
+        return tuple(sequences)
+
+    def observe_batch(self, sequences):
+        for seq in sequences:
             if self.ready:
-                results.observe(self.user, seq)
+                self.room.results.observe(self.user, seq)
             elif len(self.early) < 5000:
                 self.early.append(seq)
             else:
