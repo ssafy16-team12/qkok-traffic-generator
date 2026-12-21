@@ -27,8 +27,16 @@ jobs:
             # 초기 CLI PR 병합 전 독립적인 통신 모듈 검사
             python -m pip install "aiohttp>=3.12,<4" "PyYAML>=6,<7"
           fi
-      - name: 시연 실행기 설치 확인
-        run: qkok-demo --help
+      - name: 격리 화면 녹화·합성 도구 설치
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth ffmpeg fonts-noto-cjk
+      - name: 시연 실행기와 촬영 명령 설치 확인
+        run: |
+          qkok-demo --help
+          qkok-record --help
+          qkok-film --help
+          qkok-edit --help
       - name: Python 구문과 실행기 포함 전체 회귀 테스트
         env:
           PYTHONPATH: src

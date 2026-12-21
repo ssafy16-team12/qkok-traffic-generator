@@ -10,6 +10,7 @@ dependencies = ["aiohttp>=3.12,<4", "PyYAML>=6,<7", "Pillow>=11,<13", "psycopg[b
 
 [project.scripts]
 qkok-demo = "qkok_traffic_generator.demo:cli"
+qkok-edit = "qkok_traffic_generator.film_edit:main"
 qkok-film = "qkok_traffic_generator.film:main"
 qkok-load = "qkok_traffic_generator.load_test:main"
 qkok-lan = "qkok_traffic_generator.lan_server:main"
@@ -19,6 +20,7 @@ qkok-session = "qkok_traffic_generator.session_check:main"
 qkok-coupons = "qkok_traffic_generator.coupons:main"
 qkok-seed = "qkok_traffic_generator.seed:main"
 qkok-show = "qkok_traffic_generator.show:main"
+qkok-record = "qkok_traffic_generator.film_record:main"
 
 [tool.ruff]
 line-length = 100

@@ -175,7 +175,7 @@ qkok-load -c config.local.yaml --stage 1 --profile normal --report normal-01.jso
 qkok-load -c config.local.yaml --stage 1 --profile first-come --report burst-01.jsonl
 ```
 
-[촬영 진행표](../../docs/filming.md)와 [규모별 설정](../../README.md#go로-대규모-촬영하기)을 참고합니다. 기능 촬영의 경품과 쿠폰은 show에서만 쓰세요. load의 `first-come`은 선착순과 같은 채팅 패턴만 생성합니다. 실제 당첨을 만들지 않습니다.
+위 `qkok-film` 예시는 영상 없이 기능을 확인합니다. 실제 영상은 전용 Linux X11에서 [동시 녹화와 실측 합성](../../docs/film-edit.md) 절차에 따라 `qkok-record`로 먼저 녹화하고 `qkok-film --take`와 `qkok-edit`를 사용합니다. [촬영 진행표](../../docs/filming.md)와 [규모별 설정](../../README.md#go로-대규모-촬영하기)을 참고합니다. 기능 촬영의 경품과 쿠폰은 show에서만 쓰세요. load의 `first-come`은 선착순과 같은 채팅 패턴만 생성합니다. 실제 당첨을 만들지 않습니다.
 
 ## 7. 종료·전환·복구
 

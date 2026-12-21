@@ -15,6 +15,7 @@ from .film_metrics import FilmResults
 from .film_plan import ORDER, load_script, prepare
 from .film_prizes import Prizes
 from .film_questions import Questions
+from .film_timeline import open_timeline
 from .load_test import Stage, enough_files
 from .measure import distribution
 from .resources import Resources
@@ -328,10 +329,12 @@ class Film(Stage):
         }
 
 
-async def capture(film, selected, stream):
+async def capture(film, selected, stream, timeline=None):
     reason = "interrupted"
     try:
         film.resources.sample()
+        if timeline:
+            timeline.sample(film)
         async with asyncio.TaskGroup() as group:
             tasks = [
                 group.create_task(coro())
@@ -339,6 +342,8 @@ async def capture(film, selected, stream):
             ]
             if film.engine == "python":
                 tasks.append(group.create_task(film.watch_room()))
+            if timeline:
+                tasks.append(group.create_task(timeline.follow(film)))
             await film.execute(selected)
             for task in tasks:
                 task.cancel()
@@ -358,6 +363,8 @@ async def capture(film, selected, stream):
     finally:
         row = film.report_film(reason)
         print(json.dumps(row, ensure_ascii=False), file=stream, flush=True)
+        if timeline:
+            timeline.sample(film, row["status"])
         print(
             f"혼합 촬영 {row['status']} | 가상 발화 {row['sent']} 접수 {row['accepted']} 미확인 {row['unconfirmed']} 외부 {row['external']} | 실제 AI·알림·당첨은 별도 확인",
             flush=True,
@@ -445,21 +452,27 @@ def main():
     )
     parser.add_argument("--first-id", type=int)
     parser.add_argument("--random-id", type=int)
+    parser.add_argument("--take", type=Path, help="녹화 중인 회차 디렉터리에 편집용 실측 기록 추가")
     parser.add_argument("--report", required=True, type=Path)
     for name in ("api", "chat", "persister", "classifier", "proxy"):
         parser.add_argument(f"--{name}-pid", type=int)
     args = parser.parse_args()
     try:
         film, selected = build(args)
-        with os.fdopen(
-            os.open(args.report, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8"
-        ) as stream:
-            return asyncio.run(capture(film, selected, stream))
+        with (
+            os.fdopen(
+                os.open(args.report, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+                "w",
+                encoding="utf-8",
+            ) as stream,
+            open_timeline(args.take) as timeline,
+        ):
+            return asyncio.run(capture(film, selected, stream, timeline))
     except KeyboardInterrupt:
         return 130
     except (OSError, TypeError, KeyError, ValueError, OverflowError, AttributeError):
         parser.error(
-            "로컬 HTTPS·설정·발급 파일/잔여 시간·장면/경품 번호·자원·새 보고서 경로를 확인하세요."
+            "로컬 HTTPS·설정·발급 파일/잔여 시간·장면/경품 번호·자원·새 보고서 경로·녹화 회차를 확인하세요."
         )
 
 
