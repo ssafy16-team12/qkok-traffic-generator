@@ -10,5 +10,8 @@ https://localhost:58443 {
 	reverse_proxy /api/* 127.0.0.1:58441
 	reverse_proxy /oauth2/* 127.0.0.1:58441
 	reverse_proxy /login/* 127.0.0.1:58441
-	reverse_proxy 127.0.0.1:5173
+	reverse_proxy 127.0.0.1:5173 {
+		header_up -Cookie
+		header_up -Authorization
+	}
 }

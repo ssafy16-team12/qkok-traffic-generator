@@ -40,3 +40,7 @@ demo.local.yaml
 # 시연 서버 발급 설정과 로그인 쿠키
 .qkok-demo-issuer/
 .qkok-demo-cookies.tsv
+
+# 촬영 설정과 집계
+film.local.yaml
+film-*.json
