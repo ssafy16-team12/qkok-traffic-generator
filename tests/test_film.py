@@ -231,3 +231,42 @@ class FilmTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await asyncio.wait_for(film.capture(run, ORDER, stream), 1), 130)
         self.assertEqual(json.loads(stream.getvalue())["status"], "stopped")
         self.assertNotIn("private", stream.getvalue() + self.output.getvalue())
+
+    async def test_timeline_tracks_pause_and_stop_without_personal_fields(self):
+        from tempfile import TemporaryDirectory
+
+        from qkok_traffic_generator.film_timeline import boot_tag, open_timeline
+
+        with TemporaryDirectory() as folder:
+            take = Path(folder)
+            meta = {
+                "version": 1,
+                "boot": boot_tag(),
+                "state": "recording",
+                "id": "a" * 32,
+                "start_ns": 1,
+            }
+            (take / "record.json").write_text(json.dumps(meta))
+            self.f.control.listen = AsyncMock(side_effect=Stop("private"))
+            self.f.control.command("p")
+            self.f.room.results.starts[1] = time.monotonic()
+            self.f.room.results.approve(1, 0)
+            self.f.joined = 1
+            with open_timeline(take) as timeline:
+                code = await film.capture(self.f, ORDER, io.StringIO(), timeline)
+            self.assertEqual(code, 130)
+            path = take / "timeline.jsonl"
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn("private", path.read_text())
+            start, end = map(json.loads, path.read_text().splitlines())
+            self.assertIsNone(start["status"])
+            self.assertTrue(start["paused"])
+            self.assertEqual(end["approved"], 1)
+            self.assertEqual(end["status"], "stopped")
+            self.assertGreater(end["mono_ns"], start["mono_ns"])
+            with self.assertRaises(FileExistsError), open_timeline(take):
+                pass
+            for field, value in (("boot", "other"), ("state", "finished"), ("id", "private")):
+                (take / "record.json").write_text(json.dumps({**meta, field: value}))
+                with self.assertRaises(ValueError), open_timeline(take):
+                    pass

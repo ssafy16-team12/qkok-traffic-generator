@@ -119,3 +119,16 @@ class GoFilmTest(unittest.IsolatedAsyncioTestCase):
                 viewer.get("//example.org/api/me", allow_redirects=False)
             with self.assertRaises(PermissionError):
                 viewer.get("/api/me", allow_redirects=True)
+
+    async def test_timeline_records_partial_go_entry_without_an_extra_worker_call(self):
+        import io
+
+        from qkok_traffic_generator.film_timeline import Timeline
+
+        stream = io.StringIO()
+        self.f.update({"op": "entry", "joined": 75, "approved": 60})
+        Timeline(stream, "b" * 32).sample(self.f)
+        row = json.loads(stream.getvalue())
+        self.assertEqual((row["engine"], row["joined"], row["approved"]), ("go", 75, 60))
+        self.assertNotIn("private", stream.getvalue())
+        self.f.worker.stdin.write.assert_not_called()
