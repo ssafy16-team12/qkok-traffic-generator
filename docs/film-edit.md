@@ -44,7 +44,8 @@ qkok-film -c config.local.yaml --engine go --script film.large.yaml \
 ```
 
 - A는 전원 구독 뒤 n과 Enter, 채팅 준비 후 다시 n과 Enter를 누릅니다. B와 F는 각각 새 행사와 새 녹화를 시작합니다. 아래 예시의 41, 42는 실제 경품 ID로 바꿉니다. B는 `first`에서 n을 먼저 누르고 OPEN 대기 안내 뒤 호스트가 시작합니다.
-- 각 실행이 끝나면 보고서의 최종 상태까지 확인하고 **2초를 더 남긴 뒤 첫 터미널에서 Ctrl+C**로 녹화를 저장합니다. 기본 상한은 900초, 설정 범위는 1~3600초입니다. 녹화 상한은 로그인 유효시간을 연장하지 않습니다. 화면 잠금, 절전, 시계 변경을 피합니다. 편집 중 서버를 계속 켜 둘 필요는 없습니다.
+- B에서는 오른쪽 참여자가 OPEN 확인 직후 먼저 응모합니다. 제너레이터가 5초 대기 후 가상 발화를 시작합니다. `qkok-film`이 먼저 종료돼도 **같은 참여자의 당첨 알림 → 내 당첨 → 테스트 쿠폰 열기 → 수령 확인 → 수령 상태 재조회**까지 녹화를 유지합니다.
+- 각 회차의 마지막 화면과 보고서의 최종 상태를 모두 확인하고 **2초를 더 남긴 뒤 첫 터미널에서 Ctrl+C**로 녹화를 저장합니다. 기본 상한은 900초, 설정 범위는 1~3600초입니다. 녹화 상한은 로그인 유효시간을 연장하지 않습니다. 화면 잠금, 절전, 시계 변경을 피합니다. 편집 중 서버를 계속 켜 둘 필요는 없습니다.
 
 ```bash
 # B · 별도 녹화 명령 qkok-record film-takes/b01 실행 후
@@ -63,6 +64,8 @@ qkok-film -c config.local.yaml --first-id 41 --random-id 42 \
 qkok-edit film-takes/a01 film-takes/a01.mp4
 # 예시 구간. 실제 원본의 초 단위 시작·끝으로 바꿉니다.
 qkok-edit film-takes/b01 film-takes/burst.mp4 --start 55.2 --end 63
+# 당첨 알림과 수령 장면은 하단 수치 없이 내보냅니다.
+qkok-edit film-takes/b01 film-takes/claim.mp4 --start 63 --end 80 --dashboard off
 qkok-edit film-takes/f01 film-takes/answer.mp4 --start 120 --end 135 --dashboard off
 ```
 
