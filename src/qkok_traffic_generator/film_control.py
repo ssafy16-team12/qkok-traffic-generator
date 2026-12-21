@@ -12,6 +12,7 @@ class Stop(Exception):
 
 class Control:
     def __init__(self):
+        self.on_pause = None
         self.generation = 0
         self.paused = None
         self.offset = 0.0
@@ -26,10 +27,14 @@ class Control:
         if key == "q":
             raise Stop
         if key == "p" and self.paused is None:
+            if self.on_pause:
+                self.on_pause(True)
             self.generation += 1
             self.paused = time.monotonic()
             print("일시정지 | 수신 및 로그인 시계 유지", flush=True)
         elif key == "r" and self.paused is not None:
+            if self.on_pause:
+                self.on_pause(False)
             self.offset += time.monotonic() - self.paused
             self.paused = None
             print("재개", flush=True)

@@ -57,7 +57,7 @@ def validate_text(text: str) -> None:
         raise ValueError("채팅은 제어 문자를 제외한 1~500자의 한 줄이어야 합니다.")
 
 
-def load(path: Path) -> tuple[Settings, Scenario, dict[str, str]]:
+def load(path: Path, *, connection_limit: int = 10) -> tuple[Settings, Scenario, dict[str, str]]:
     data = read_yaml(path)
     if set(data) != set(Settings.__annotations__) | {"scenario", "expected_clusters"}:
         raise ValueError("필수 설정과 알 수 없는 항목을 예시 YAML과 대조하세요.")
@@ -94,6 +94,8 @@ def load(path: Path) -> tuple[Settings, Scenario, dict[str, str]]:
     for key in ("connections_per_second", "messages_per_second", "question_ratio"):
         value = data[key]
         low, high = (0, 1) if key == "question_ratio" else (0.1, 10)
+        if key == "connections_per_second":
+            high = connection_limit
         if type(value) not in (int, float) or not low <= value <= high:
             raise ValueError(f"{key} 범위는 {low}~{high}입니다.")
     if set(source) != {"chat", "questions"}:
