@@ -63,7 +63,7 @@ def load_script(path):
     return spec
 
 
-def prepare(path, spec, settings, scenario, questions, selected):
+def prepare(path, spec, settings, scenario, questions, selected, *, go=False):
     people = settings.participant_count
     segments = {}
     for name in TALK:
@@ -108,7 +108,9 @@ def prepare(path, spec, settings, scenario, questions, selected):
         segments[name] = Segment(seconds, messages)
     if "first" in selected:
         first = spec["first"]
-        count, seconds = participants(first, people, 200)
+        count, seconds = participants(first, people, 417 if go else 200)
+        if go and (people > 2500 or count > 1250):
+            raise ValueError("Go 선착순은 접속 2,500명·발화 1,250건 이하입니다.")
         delay = number(first["delay_seconds"], 0, 60)
         scale = load_scale(path.parent / spec["scale"], 1, 1)
         rng = random.Random(scale.seed)
@@ -126,4 +128,6 @@ def prepare(path, spec, settings, scenario, questions, selected):
     reads = (0, 0)
     if "announcement" in selected or "random" in selected:
         reads = participants(spec["announcement"], people, 100)
+        if reads[0] > 1000:
+            raise ValueError("발표 조회는 최대 1,000명입니다.")
     return segments, reads
