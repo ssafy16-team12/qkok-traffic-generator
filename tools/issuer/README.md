@@ -5,7 +5,7 @@
 ## 1. 최초 한 번
 
 1. [격리 DB와 촬영 회차](../../README.md#격리된-시연-db에-사용자-준비하기)를 준비합니다. 관리자가 지정한 로컬 qkok_demo DB의 qkok_seed 비밀번호를 QKOK_DEMO_PGPASSWORD로, 포트를 QKOK_DEMO_PGPORT로 주입합니다. 셸 기록·디버그 로그에 값을 남기지 마세요.
-2. 배포와 같은 [큐콕 6a22152](https://github.com/ssafy16-team12/qkok/tree/6a22152/backend)의 신뢰하는 빌드만 사용하세요. backend에서 `bash gradlew bootJar`로 만든 파일입니다. 다른 버전으로 바뀌면 아래 테스트부터 다시 수행합니다. 이 도구는 JAR의 클래스와 라이브러리를 임시 디렉터리에서 직접 사용합니다.
+2. 배포와 같은 [큐콕 cff5cb4](https://github.com/ssafy16-team12/qkok/tree/cff5cb4/backend)의 신뢰하는 빌드만 사용하세요. backend에서 `bash gradlew bootJar`로 만든 파일입니다. 다른 버전으로 바뀌면 아래 테스트부터 다시 수행합니다. 이 도구는 JAR의 클래스와 라이브러리를 임시 디렉터리에서 직접 사용합니다.
 3. 제너레이터 루트에서 주소를 **실제 격리 환경의 HTTPS 출처**로 바꿉니다. 소문자 DNS 이름과 선택적 포트만 사용합니다. localhost는 로컬 시험에만 사용하세요.
 
 ```bash

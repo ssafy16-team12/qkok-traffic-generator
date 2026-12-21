@@ -19,7 +19,7 @@ qkok-session -c config.local.yaml --ws-check
 qkok-session -c config.local.yaml --questions
 ```
 
-[큐콕 SPEC 8.2](https://github.com/ssafy16-team12/qkok/blob/6a22152/docs/requirements/SPEC.md#82-rest-엔드포인트-api-컨테이너)에 따라 다음과 같이 동작합니다.
+[큐콕 SPEC 8.2](https://github.com/ssafy16-team12/qkok/blob/cff5cb4/docs/requirements/SPEC.md#82-rest-엔드포인트-api-컨테이너)에 따라 다음과 같이 동작합니다.
 
 | 작업 | 준비 SCHEDULED | 진행 LIVE | 종료 ENDED |
 |---|---|---|---|
@@ -95,7 +95,7 @@ qkok-show rehearse --auto --stage 3
 
 ## 규모를 낮추거나 높여서 리허설하기
 
-[큐콕 SPEC 4장](https://github.com/ssafy16-team12/qkok/blob/6a22152/docs/requirements/SPEC.md#4-비기능-요구사항과-규모)의 목표를 7단계로 나눴습니다. 처음에는 1단계, 방 하나로 시작합니다. 자동으로 단계를 올리지 않습니다.
+[큐콕 SPEC 4장](https://github.com/ssafy16-team12/qkok/blob/cff5cb4/docs/requirements/SPEC.md#4-비기능-요구사항과-규모)의 목표를 7단계로 나눴습니다. 처음에는 1단계, 방 하나로 시작합니다. 자동으로 단계를 올리지 않습니다.
 
 ```bash
 qkok-traffic stages --rooms 2
@@ -182,7 +182,7 @@ qkok-check -c presets/showcase.yaml
 
 ## 연동을 열기 전 확인 사항
 
-[서비스 SPEC](https://github.com/ssafy16-team12/qkok/blob/6a22152/docs/requirements/SPEC.md) 8~9장과 16~17장 기준입니다. 배포 커밋에서 다음 항목을 재검토하고 테스트를 통과한 뒤 실행 경로를 연결합니다.
+[서비스 SPEC](https://github.com/ssafy16-team12/qkok/blob/cff5cb4/docs/requirements/SPEC.md) 8~9장과 16~17장 기준입니다. 배포 커밋에서 다음 항목을 재검토하고 테스트를 통과한 뒤 실행 경로를 연결합니다.
 
 - REST 입장 모듈은 사용자마다 HTTPS 세션을 분리합니다. `/api/me`와 참여 코드의 행사 번호를 대조하고 `/api/csrf`의 토큰과 `__Host-qkok-csrf` 쿠키가 일치해야 `X-XSRF-TOKEN`으로 입장합니다. 입장·복원 응답에서 같은 행사의 PARTICIPANT 역할을 확인합니다. 준비 중 입장한 경우에도 LIVE로 전환되기 전에는 WebSocket을 열지 않습니다.
 - WebSocket은 허용 Origin과 로그인 쿠키를 사용합니다. 4401 만료 시 세션을 종료합니다. SPEC 8.1은 CONNECT에 같은 CSRF 헤더를 명시하지만 8.3에서는 미정이며 Chat 인바운드에 해당 검증이 없습니다. 헤더를 준비해도 구독 승인으로 간주하지 않습니다. #68은 Redis 접수 서비스까지이며 SEND 핸들러·방 전파가 없어 실채팅은 차단합니다.
@@ -248,7 +248,7 @@ qkok-coupons --take take01 --style coffee --count 10
 
 ## 격리된 시연 DB에 사용자 준비하기
 
-서버에서만 실행합니다. 채팅 PC에는 DB 비밀번호를 제공하지 마세요. [큐콕 Flyway V1~V4](https://github.com/ssafy16-team12/qkok/tree/6a22152/backend/src/main/resources/db/migration)를 적용한 별도의 PostgreSQL 인스턴스를 준비합니다. 운영 인스턴스와 포트 포워딩은 사용하지 않습니다.
+서버에서만 실행합니다. 채팅 PC에는 DB 비밀번호를 제공하지 마세요. [큐콕 Flyway V15까지](https://github.com/ssafy16-team12/qkok/tree/cff5cb4/backend/src/main/resources/db/migration)를 적용한 별도의 PostgreSQL 인스턴스를 준비합니다. 운영 인스턴스와 포트 포워딩은 사용하지 않습니다.
 
 1. 시연 전용 인스턴스에 `qkok_demo` DB를 만들고 큐콕의 Flyway 마이그레이션을 적용하세요. 서버의 IPv4 루프백에서만 DB에 연결합니다. PostgreSQL의 호스트 인증은 SCRAM을 사용하세요.
 2. 관리자가 저장소 루트에서 `psql -X -v ON_ERROR_STOP=1 -d qkok_demo -f tools/bootstrap.sql`을 **최초 한 번** 실행합니다. 접속하려는 인스턴스가 맞는지 먼저 확인하세요. 이 스크립트는 클러스터에 전용 역할 `qkok_seed`와 별도 추적 스키마를 생성합니다. 역할이나 스키마가 이미 있으면 중단합니다. 기존 큐콕 테이블의 구조를 바꾸지 않습니다.
@@ -263,7 +263,7 @@ qkok-seed users --count 100 --apply
 qkok-seed doctor
 ```
 
-- `doctor`는 V3 분류 열과 V4 pgvector(1536) 구조도 확인합니다. 행사 생성 후 `qkok-seed doctor --take day-1`로 해당 회차의 `oai-te3s-1536-sym-v1` 프로필을 확인하세요. 실제 모델은 별도로 큐콕 서버에서 GMS_ENABLED 설정과 키 주입, Worker 실행 및 실제 요청 결과를 확인해야 합니다. 이 도구에는 GMS 키를 주지 않습니다.
+- `doctor`는 분류 열·pgvector(1536)·저장 커서·종료 경계도 확인합니다. 행사 생성 후 `qkok-seed doctor --take day-1`로 해당 회차의 임베딩 프로필(V13 이후 기본 `oai-te3l-1536-sym-v1`, 기존 방 `oai-te3s-1536-sym-v1`도 지원)을 확인하세요. 실제 모델은 별도로 큐콕 서버에서 GMS_ENABLED 설정과 키 주입, Worker 실행 및 실제 요청 결과를 확인해야 합니다. 이 도구에는 GMS 키를 주지 않습니다.
 - 접속 대상은 127.0.0.1의 전용 DB와 역할로 고정합니다. 관리자만 만들 수 있는 표식과 권한, 사용자 필드와 추적 기록을 점검합니다. 이 검사는 인프라 격리를 대신할 수 없습니다.
 - `--apply`를 생략하면 읽기 전용입니다. 수량은 두 방 합산 목표 1~20,000명입니다. 예를 들어 기존 100명에서 500명으로 올리면 400명만 추가합니다. 수량을 낮춰도 삭제하지 않습니다. 같은 DB의 준비 작업은 트랜잭션 잠금으로 직렬화합니다.
 - 큐콕의 제약에 맞춰 provider에는 google, subject에는 시연 전용 `qkok-demo:v1:<일련번호>`를 사용합니다. ID는 DB가 발급하고 `qkok_rehearsal.actors`에 연결합니다. 기존 계정을 가져오지 않습니다. 충돌이나 누락 시 중단합니다. 실제 Google 계정은 생성하지 않습니다.
@@ -271,7 +271,7 @@ qkok-seed doctor
 
 ## 회차별 행사와 경품을 바로 준비하기
 
-[행사 생성](https://github.com/ssafy16-team12/qkok/blob/97293f2/backend/src/main/java/com/team12/platform/room/service/RoomCreationService.java)과 [기능명세 PRIZE-01·03](https://github.com/ssafy16-team12/qkok/blob/97293f2/docs/requirements/기능명세서.md)을 기준으로 두 단계로 나눕니다. 격리 DB에 초기 데이터를 직접 넣는 시연 도구입니다. 생성 API와 이벤트 전파를 시험할 때는 실제 서비스 화면을 사용하세요.
+[행사 생성](https://github.com/ssafy16-team12/qkok/blob/cff5cb4/backend/src/main/java/com/team12/platform/room/service/RoomCreationService.java)과 [기능명세 PRIZE-01·03](https://github.com/ssafy16-team12/qkok/blob/cff5cb4/docs/requirements/기능명세서.md)을 기준으로 두 단계로 나눕니다. 격리 DB에 초기 데이터를 직접 넣는 시연 도구입니다. 생성 API와 이벤트 전파를 시험할 때는 실제 서비스 화면을 사용하세요.
 
 ### 한 번만 준비할 사항
 
